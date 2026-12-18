@@ -4,14 +4,15 @@ import { usePathname } from "next/navigation";
 import { useSession } from "@/lib/session";
 
 const NAV = [
-  ["/", "Overview"], ["/priorities", "Priorities"], ["/findings", "Findings"], ["/vulnerabilities", "Vulnerabilities"],
-  ["/assets", "Assets and scans"], ["/analyst", "AI analyst"], ["/reports", "Reports"], ["/audit", "Audit log"],
+  ["/", "Overview"], ["/priorities", "Priorities"], ["/graph", "Risk graph"], ["/findings", "Findings"], ["/vulnerabilities", "Vulnerabilities"],
+  ["/assets", "Assets and scans"], ["/sbom", "SBOM explorer"], ["/surface", "Attack surface"], ["/analyst", "AI analyst"],
+  ["/reports", "Reports"], ["/audit", "Audit log"], ["/settings", "Settings"],
 ] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { me, orgName, role, logout } = useSession();
-  if (path === "/login") return <>{children}</>;
+  if (path === "/login" || path === "/welcome") return <>{children}</>;
   return (
     <div className="flex min-h-screen">
       <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col border-r border-line bg-panel px-3 py-5">

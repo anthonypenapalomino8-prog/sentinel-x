@@ -5,7 +5,7 @@ import { useSession } from "@/lib/session";
 import { Err, Page, btn, btnPrimary } from "@/components/ui";
 import { useOrgData } from "@/lib/hooks";
 
-const SCANNERS = ["bandit", "semgrep", "gitleaks", "pip-audit"];
+const SCANNERS = ["bandit", "semgrep", "gitleaks", "pip-audit", "checkov", "trivy", "grype"];
 
 export default function Assets() {
   const { orgId } = useSession();
@@ -42,18 +42,28 @@ export default function Assets() {
           <p className="text-muted">Risk flows from source to target: a source inherits the highest criticality it feeds into.</p>
           <button className={btn} disabled={busy}>Create link</button>
         </form>
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await post(`/assets/${scan.asset}/scans`, { path: scan.path, scanners: scan.scanners }); setResults(r as any[]); setMsg("Scan finished"); }); }}>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
+            const j: any = await post(`/assets/${scan.asset}/scan-jobs`, { path: scan.path, scanners: scan.scanners });
+            setMsg(`Scan queued (job ${j.job_id}). You can keep working; results appear here when it finishes.`);
+            for (;;) {
+              await new Promise((r) => setTimeout(r, 1500));
+              const st: any = await api(`/orgs/${orgId}/scan-jobs/${j.job_id}`);
+              if (st.status === "failed") throw new Error(st.error ?? "Scan failed");
+              if (st.status === "done") { setResults(st.result.executions); setMsg("Scan finished"); break; }
+              setMsg(`Scan ${st.status}...`);
+            }
+          }); }}>
           <h2 className="font-medium">Run scan</h2>
           <select className="w-full" aria-label="Asset to scan" required value={scan.asset} onChange={(e) => setScan({ ...scan, asset: e.target.value })}><option value="">Asset...</option>{(data ?? []).filter((a) => ["application", "repository"].includes(a.kind)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
           <input className="w-full" required placeholder="Workspace path" aria-label="Workspace path" value={scan.path} onChange={(e) => setScan({ ...scan, path: e.target.value })} />
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted">{SCANNERS.map((s) => <label key={s} className="flex items-center gap-1.5"><input type="checkbox" checked={scan.scanners.includes(s)} onChange={(e) => setScan({ ...scan, scanners: e.target.checked ? [...scan.scanners, s] : scan.scanners.filter((x) => x !== s) })} />{s}</label>)}</div>
           <button className={btnPrimary} disabled={busy || !scan.scanners.length}>{busy ? "Scanning..." : "Run scan"}</button>
-          <p className="text-muted">Semgrep can take over a minute on small servers.</p>
+          <p className="text-muted">Runs in the background. Semgrep can take over a minute on small servers; Grype needs its vulnerability database and reports a visible failure when it cannot download it.</p>
         </form>
       </div>
       {results.length > 0 && <section className="mt-8"><h2 className="mb-2 font-medium">Last scan: before and after</h2><ul className="divide-y divide-line rounded border border-line">{results.map((r) => (
-        <li key={r.scanner} className="flex flex-wrap gap-x-6 px-4 py-2"><span className="w-24">{r.scanner}</span><span className={r.status === "success" ? "text-ok" : "text-crit"}>{r.status}</span>
-          <span className="text-muted">{r.duration_ms} ms</span>{r.error && <span className="text-crit">{r.error}</span>}
+        <li key={r.scanner} className="flex flex-wrap gap-x-6 px-4 py-2"><span className="w-24">{r.scanner}</span><span className={r.status === "success" ? "text-ok" : r.status === "skipped" ? "text-muted" : "text-crit"}>{r.status}</span>
+          <span className="text-muted">{r.duration_ms} ms</span>{r.error && <span className={r.status === "skipped" ? "text-muted" : "text-crit"}>{String(r.error).split("\n")[0].slice(0, 160)}</span>}
           <span className="text-muted">{Object.entries(r.summary ?? {}).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}</span></li>))}</ul></section>}
     </Page>
   );

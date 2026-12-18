@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
 from ..deps import OrgContext, audit, org_access
-from ..models import AuthorizedScope, SurfaceAssessment, ScanJob, AiInvestigation, Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
-from ..schemas import AssessIn, ScopeIn, AskIn, SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
+from ..models import Membership, User, AuthorizedScope, SurfaceAssessment, ScanJob, AiInvestigation, Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
+from ..schemas import MemberIn, RoleIn, AssessIn, ScopeIn, AskIn, SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
 from ..scanners.base import ScopeError
 from ..scanners.base import validate_scan_path
 from ..services import analyst as analyst_svc
@@ -386,3 +386,78 @@ def scope_history(scope_id: int, ctx: OrgContext = Depends(org_access("viewer"))
     sc = _scope(ctx, scope_id)
     rows = ctx.db.scalars(select(SurfaceAssessment).where(SurfaceAssessment.scope_id == sc.id).order_by(SurfaceAssessment.id.desc()).limit(50)).all()
     return [{"id": r.id, "at": r.created_at, "open_ports": [p["port"] for p in r.results["open_ports"]], "changes": r.changes, "results": r.results} for r in rows]
+
+
+@router.get("/graph")
+def risk_graph(ctx: OrgContext = Depends(org_access("viewer"))):
+    """Assets as nodes, relationships as edges, each node annotated with its open-finding load and effective (propagated) criticality."""
+    from ..risk.scoring import propagate_criticality
+    assets = ctx.db.scalars(select(Asset).where(Asset.organization_id == ctx.org_id)).all()
+    rels = ctx.db.scalars(select(AssetRelationship).where(AssetRelationship.organization_id == ctx.org_id)).all()
+    queue = build_priority_queue(ctx.db, ctx.org_id)
+    by_asset: dict[str, list] = {}
+    for q in queue:
+        by_asset.setdefault(q["asset"], []).append(q)
+    crit = {a.id: a.criticality for a in assets}
+    edges = [(r.source_id, r.target_id) for r in rels]
+    nodes = []
+    for a in assets:
+        eff, path = propagate_criticality(a.id, crit, edges)
+        items = by_asset.get(a.name, [])
+        nodes.append({"id": a.id, "name": a.name, "kind": a.kind, "criticality": a.criticality, "effective_criticality": eff, "internet_exposed": a.internet_exposed,
+                      "open_findings": len(items), "top_score": items[0]["score"] if items else None, "top_category": items[0]["risk_category"] if items else None,
+                      "inherits_from": [n for n in path[1:]]})
+    return {"nodes": nodes, "edges": [{"source": r.source_id, "target": r.target_id, "relation": r.relation} for r in rels]}
+
+
+@router.get("/integrations")
+def integrations(ctx: OrgContext = Depends(org_access("viewer"))):
+    import shutil
+    from ..scanners.registry import ADAPTERS
+    from ..scanners.base import scanner_env
+    path = scanner_env()["PATH"]
+    last = {e.scanner: e for e in ctx.db.scalars(select(ScannerExecution).where(ScannerExecution.organization_id == ctx.org_id).order_by(ScannerExecution.id))}
+    out = []
+    for name, ad in ADAPTERS.items():
+        ex = last.get(name)
+        out.append({"scanner": name, "category": ad.category, "installed": shutil.which(name, path=path) is not None,
+                    "last_status": ex.status if ex else None, "last_version": ex.scanner_version if ex else None, "last_error": ex.error if ex else None,
+                    "last_duration_ms": ex.duration_ms if ex else None})
+    from ..models import CveIntel
+    return {"scanners": out, "intel": {"cve_records": ctx.db.scalar(select(func.count()).select_from(CveIntel)), "sources": ["NVD", "FIRST EPSS", "CISA KEV"]},
+            "ai": {"provider": settings.ai_provider if settings.ai_api_key or settings.ai_provider == "demo" else "demo"}}
+
+
+@router.get("/members")
+def members(ctx: OrgContext = Depends(org_access("admin"))):
+    rows = ctx.db.execute(select(Membership.user_id, Membership.role, User.email).join(User, User.id == Membership.user_id).where(Membership.organization_id == ctx.org_id)).all()
+    return [{"user_id": u, "email": e, "role": r} for u, r, e in rows]
+
+
+@router.post("/members", status_code=201)
+def add_member(body: MemberIn, ctx: OrgContext = Depends(org_access("admin"))):
+    """Adds an EXISTING user (they must register first). No invitation emails are sent."""
+    user = ctx.db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    if not user:
+        raise HTTPException(404, "No registered user with that email; ask them to register first")
+    if ctx.db.scalar(select(Membership).where(Membership.user_id == user.id, Membership.organization_id == ctx.org_id)):
+        raise HTTPException(409, "Already a member")
+    ctx.db.add(Membership(user_id=user.id, organization_id=ctx.org_id, role=body.role))
+    ctx.db.commit()
+    audit(ctx.db, ctx.org_id, ctx.user.id, "member.add", user.email, role=body.role)
+    return {"user_id": user.id, "role": body.role}
+
+
+@router.patch("/members/{user_id}")
+def change_role(user_id: int, body: RoleIn, ctx: OrgContext = Depends(org_access("admin"))):
+    m = ctx.db.scalar(select(Membership).where(Membership.user_id == user_id, Membership.organization_id == ctx.org_id))
+    if not m:
+        raise HTTPException(404, "Member not found")
+    if m.role == "admin" and body.role != "admin":
+        admins = ctx.db.scalar(select(func.count()).select_from(Membership).where(Membership.organization_id == ctx.org_id, Membership.role == "admin"))
+        if admins <= 1:
+            raise HTTPException(422, "An organization must keep at least one admin")
+    old, m.role = m.role, body.role
+    ctx.db.commit()
+    audit(ctx.db, ctx.org_id, ctx.user.id, "member.role", f"user:{user_id}", old=old, new=body.role)
+    return {"user_id": user_id, "role": body.role}

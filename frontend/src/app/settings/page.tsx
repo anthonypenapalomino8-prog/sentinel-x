@@ -1,0 +1,44 @@
+"use client";
+import { useState } from "react";
+import { api } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { Err, Page, btn, btnPrimary } from "@/components/ui";
+import { useOrgData } from "@/lib/hooks";
+
+export default function Settings() {
+  const { orgId, orgName, role, me } = useSession();
+  const integ = useOrgData<any>("/integrations");
+  const members = useOrgData<any[]>(role === "admin" ? "/members" : null);
+  const jobs = useOrgData<any[]>("/scan-jobs");
+  const [f, setF] = useState({ email: "", role: "viewer" }); const [err, setErr] = useState<string | null>(null);
+  const call = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); members.reload(); } catch (e: any) { setErr(e.message); } };
+  return (
+    <Page title="Settings" subtitle={`${orgName} · you are ${role} (${me?.email})`}>
+      <Err message={err || integ.error} />
+      <section className="mb-10"><h2 className="mb-1 font-medium">Scanner integrations</h2>
+        <p className="mb-3 text-muted">Installed means the binary is on the server's tool path. Last run shows the most recent real execution for this organization.</p>
+        <div className="overflow-x-auto rounded border border-line"><table className="w-full text-left"><thead className="bg-panel text-muted"><tr>{["Scanner", "Type", "Installed", "Last run", "Version", "Duration"].map((h) => <th key={h} className="px-3 py-2 font-normal">{h}</th>)}</tr></thead>
+          <tbody className="divide-y divide-line">{(integ.data?.scanners ?? []).map((s: any) => (
+            <tr key={s.scanner}><td className="px-3 py-2">{s.scanner}</td><td className="px-3 py-2 text-muted">{s.category}</td><td className={`px-3 py-2 ${s.installed ? "text-ok" : "text-warn"}`}>{s.installed ? "Yes" : "Not found"}</td>
+              <td className="px-3 py-2">{s.last_status ? <span className={s.last_status === "success" ? "text-ok" : s.last_status === "skipped" ? "text-muted" : "text-crit"} title={s.last_error ?? ""}>{s.last_status}</span> : <span className="text-faint">never</span>}</td>
+              <td className="px-3 py-2 text-muted">{s.last_version ?? "-"}</td><td className="px-3 py-2 text-muted">{s.last_duration_ms != null ? `${s.last_duration_ms} ms` : "-"}</td></tr>))}</tbody></table></div>
+        {integ.data && <p className="mt-3 text-muted">Vulnerability intelligence: {integ.data.intel.cve_records} CVE records cached from {integ.data.intel.sources.join(", ")}. AI analyst provider: {integ.data.ai.provider}.</p>}
+      </section>
+      <section className="mb-10"><h2 className="mb-3 font-medium">Recent scan jobs</h2>
+        {!jobs.data?.length ? <p className="text-muted">No scan jobs yet.</p> : <ul className="divide-y divide-line rounded border border-line">{jobs.data.slice(0, 8).map((j) => (
+          <li key={j.id} className="flex flex-wrap gap-x-6 px-4 py-2"><span>Job {j.id}</span><span className={j.status === "done" ? "text-ok" : j.status === "failed" ? "text-crit" : "text-muted"}>{j.status}</span><span className="text-muted">{new Date(j.created_at).toLocaleString()}</span>{j.error && <span className="text-crit">{j.error}</span>}</li>))}</ul>}
+      </section>
+      {role === "admin" && (
+        <section><h2 className="mb-3 font-medium">Members</h2>
+          <ul className="mb-4 divide-y divide-line rounded border border-line">{(members.data ?? []).map((m) => (
+            <li key={m.user_id} className="flex items-center justify-between gap-4 px-4 py-2"><span>{m.email}</span>
+              <select aria-label={`Role for ${m.email}`} value={m.role} onChange={(e) => call(() => api(`/orgs/${orgId}/members/${m.user_id}`, { method: "PATCH", body: JSON.stringify({ role: e.target.value }) }))}>{["admin", "analyst", "viewer"].map((r) => <option key={r}>{r}</option>)}</select></li>))}</ul>
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); call(() => api(`/orgs/${orgId}/members`, { method: "POST", body: JSON.stringify(f) })); setF({ ...f, email: "" }); }}>
+            <label><span className="mb-1 block text-muted">Add an existing user by email</span><input required type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+            <select aria-label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{["viewer", "analyst", "admin"].map((r) => <option key={r}>{r}</option>)}</select>
+            <button className={btnPrimary}>Add member</button></form>
+          <p className="mt-2 text-muted">The person must have registered already; no invitation emails are sent.</p>
+        </section>)}
+    </Page>
+  );
+}

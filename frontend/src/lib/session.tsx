@@ -15,7 +15,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const path = usePathname();
 
   useEffect(() => {
-    if (!token.get()) { setReady(true); if (path !== "/login") router.replace("/login"); return; }
+    if (!token.get()) { setReady(true); if (path !== "/login" && path !== "/welcome") router.replace("/login"); return; }
     api<Me>("/auth/me").then(setMe).catch((e) => {
       if (e instanceof ApiError && e.status === 401) { token.clear(); router.replace("/login"); }
     }).finally(() => setReady(true));

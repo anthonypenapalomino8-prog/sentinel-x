@@ -40,15 +40,19 @@ def main() -> None:
         pay = mk(name="payments-service", kind="infrastructure", criticality="critical", owner="team-payments", internet_exposed=True)
         tools = mk(name="internal-tools", kind="application", criticality="low", owner="it-ops", environment="staging")
         web = mk(name="storefront-web", kind="application", criticality="high", owner="team-storefront", internet_exposed=True)
-        db.add_all([shop, pay, tools, web])
+        infra = mk(name="platform-infra", kind="repository", criticality="high", owner="platform-team")
+        db.add_all([shop, pay, tools, web, infra])
         db.flush()
         db.add_all([AssetRelationship(organization_id=org.id, source_id=shop.id, target_id=pay.id, relation="supports"),
-                    AssetRelationship(organization_id=org.id, source_id=web.id, target_id=pay.id, relation="supports")])
+                    AssetRelationship(organization_id=org.id, source_id=web.id, target_id=pay.id, relation="supports"),
+                    AssetRelationship(organization_id=org.id, source_id=infra.id, target_id=pay.id, relation="deployed_in")])
         db.commit()
         py = ROOT / "samples" / "vulnerable-python"
         for asset, names in ((shop, None), (tools, ["bandit", "gitleaks"])):
             for ex in run_scan(db, org.id, asset, str(py), names):
                 print(f"  {asset.name:<16} {ex.scanner:<10} {ex.status:<8} {ex.duration_ms:>6} ms  {ex.error or ''}")
+        for ex in run_scan(db, org.id, infra, str(ROOT / "samples" / "vulnerable-infra"), ["checkov", "trivy"]):
+            print(f"  {infra.name:<16} {ex.scanner:<10} {ex.status:<8} {ex.duration_ms:>6} ms  {ex.error or ''}")
         for asset, path in ((shop, py), (web, ROOT / "samples" / "vulnerable-node")):
             comps, unpinned = sbom_svc.collect_components(path)
             print(f"  SBOM inputs for {asset.name}: {len(comps)} components")

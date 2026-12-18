@@ -49,7 +49,7 @@ class NormalizedFinding:
 class ScanResult:
     scanner: str
     version: str | None
-    status: str  # success | failed | timeout
+    status: str  # success | failed | timeout | skipped
     duration_ms: int
     findings: list[NormalizedFinding] = field(default_factory=list)
     error: str | None = None
@@ -139,7 +139,7 @@ class ScannerAdapter(ABC):
         start = time.monotonic()
         ver = self.version()
         if not self.applicable(target):
-            return ScanResult(self.name, ver, "success", 0, [], "not applicable to this target")
+            return ScanResult(self.name, ver, "skipped", 0, [], "No matching files for this scanner")
         try:
             proc = run_command(self.command(target), target, limit_address_space=self.limit_address_space)
             if proc.returncode not in self.ok_returncodes:

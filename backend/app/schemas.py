@@ -119,3 +119,12 @@ class ScopeIn(BaseModel):
 
 class AssessIn(BaseModel):
     ports: list[int] | None = Field(default=None, max_length=11)
+
+
+class MemberIn(BaseModel):
+    email: str = Field(max_length=255)
+    role: Role = "viewer"
+
+
+class RoleIn(BaseModel):
+    role: Role

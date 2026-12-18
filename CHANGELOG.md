@@ -1,4 +1,9 @@
 # Changelog
+## 0.3.0
+- Checkov, Trivy (config) and Grype adapters; cross-scanner deduplication for SCA; `skipped` scanner status.
+- Asynchronous scan jobs with polling, queue limits and restart recovery.
+- Authorized attack-surface module (scopes, DNS/TCP/TLS checks, exposure history, derived findings).
+- Risk graph endpoint and page (React Flow), SBOM explorer, settings (members, integrations), landing page, API reference, MIT license.
 ## 0.2.0
 - Remediation workflow (state machine, justification + admin approval, history, assignment, overdue), rescan verification.
 - CVE intelligence (NVD/EPSS/KEV parsers + resilient refresh; live endpoints unverified), CycloneDX 1.5 SBOM.

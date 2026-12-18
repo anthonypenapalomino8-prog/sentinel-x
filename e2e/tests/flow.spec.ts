@@ -38,3 +38,13 @@ test("register, scan, prioritize and remediate", async ({ page }) => {
   await page.getByRole("button", { name: "Which vulnerabilities should we fix first?" }).click();
   await expect(page.getByText("awaiting human approval")).toBeVisible();
 });
+
+test("authorization is required before any external assessment", async ({ page }) => {
+  // UNVERIFIED. Assumes a signed-in admin session (reuse the login steps above).
+  await page.goto("/surface");
+  await expect(page.getByRole("button", { name: "Register authorization" })).toBeDisabled();
+  await page.getByLabel("Domain").fill("example.invalid");
+  await page.getByLabel("Authorization statement").fill("I own this domain and authorize safe checks.");
+  await page.getByRole("checkbox", { name: /I confirm I own this domain/ }).check();
+  await expect(page.getByRole("button", { name: "Register authorization" })).toBeEnabled();
+});

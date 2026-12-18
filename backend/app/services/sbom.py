@@ -70,6 +70,8 @@ def build_cyclonedx(asset_name: str, components: list[dict], unpinned: list[str]
         ref = purl(c)
         refs[(c["name"], c["version"])] = ref
         comp = {"type": "library", "bom-ref": ref, "name": c["name"], "version": c["version"], "purl": ref}
+        if "direct" in c:
+            comp["properties"] = [{"name": "sentinelx:direct", "value": str(c["direct"]).lower()}]
         if c.get("license"):
             comp["licenses"] = [{"license": {"id": c["license"]}}]
         out_components.append(comp)
