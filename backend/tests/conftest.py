@@ -15,6 +15,12 @@ from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.ratelimit import login_limiter  # noqa: E402
 
+import sys  # noqa: E402
+
+sys.path.insert(0, str(REPO_ROOT / "samples"))
+from prepare import ensure_demo_secret  # noqa: E402
+
+ensure_demo_secret()
 SAMPLE = str(REPO_ROOT / "samples" / "vulnerable-python")
 
 

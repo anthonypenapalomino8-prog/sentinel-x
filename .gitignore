@@ -9,3 +9,4 @@ node_modules/
 .tools/
 .env.local
 *.tsbuildinfo
+samples/vulnerable-python/settings_demo.py

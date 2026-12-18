@@ -22,6 +22,9 @@ DEMO_PASSWORD = "demo-password-123456"
 
 
 def main() -> None:
+    sys.path.insert(0, str(ROOT / "samples"))
+    from prepare import ensure_demo_secret
+    ensure_demo_secret()
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         if db.scalar(select(Organization).where(Organization.name == "[DEMO] Northwind Corp")):
