@@ -2,13 +2,17 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from ..config import settings
 from ..deps import OrgContext, audit, org_access
-from ..models import AiInvestigation, Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
-from ..schemas import AskIn, SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
+from ..models import AuthorizedScope, SurfaceAssessment, ScanJob, AiInvestigation, Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
+from ..schemas import AssessIn, ScopeIn, AskIn, SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
 from ..scanners.base import ScopeError
 from ..scanners.base import validate_scan_path
 from ..services import analyst as analyst_svc
 from ..services import intel as intel_svc
+from ..services import jobs as jobs_svc
+from ..services import surface as surface_svc
+from ..services.scanning import ingest_result
 from ..services import posture as posture_svc
 from ..services import reports as reports_svc
 from ..services import remediation as rem
@@ -254,3 +258,131 @@ def ai_ask(body: AskIn, ctx: OrgContext = Depends(org_access("analyst"))):
     ctx.db.commit()
     audit(ctx.db, ctx.org_id, ctx.user.id, "ai.ask", None, intent=resp["intent"], provider=resp["provider"])
     return resp
+
+
+@router.post("/assets/{asset_id}/scan-jobs", status_code=202)
+def queue_scan(asset_id: int, body: ScanIn, ctx: OrgContext = Depends(org_access("analyst"))):
+    """Validates scope synchronously (fast feedback + audit), then runs the scan in the background."""
+    asset = _asset(ctx, asset_id)
+    if asset.kind not in ("repository", "application"):
+        raise HTTPException(422, "Source scans require a repository or application asset")
+    try:
+        validate_scan_path(body.path)
+    except ScopeError as e:
+        audit(ctx.db, ctx.org_id, ctx.user.id, "scan.denied_scope", asset.name, path=body.path[:200])
+        raise HTTPException(403, str(e))
+    from ..scanners.registry import ADAPTERS
+    unknown = [n for n in (body.scanners or []) if n not in ADAPTERS]
+    if unknown:
+        raise HTTPException(422, f"Unknown scanner(s): {', '.join(unknown)}")
+    try:
+        job = jobs_svc.submit(ctx.db, ctx.org_id, asset.id, ctx.user.id, body.path, body.scanners)
+    except jobs_svc.QueueFull as e:
+        raise HTTPException(429, str(e))
+    return {"job_id": job.id, "status": job.status}
+
+
+def _job_view(j: ScanJob) -> dict:
+    return {"id": j.id, "asset_id": j.asset_id, "status": j.status, "scanners": j.scanners, "result": j.result, "error": j.error,
+            "created_at": j.created_at, "started_at": j.started_at, "finished_at": j.finished_at}
+
+
+@router.get("/scan-jobs")
+def list_jobs(ctx: OrgContext = Depends(org_access("viewer"))):
+    rows = ctx.db.scalars(select(ScanJob).where(ScanJob.organization_id == ctx.org_id).order_by(ScanJob.id.desc()).limit(50)).all()
+    return [_job_view(j) for j in rows]
+
+
+@router.get("/scan-jobs/{job_id}")
+def get_job(job_id: int, ctx: OrgContext = Depends(org_access("viewer"))):
+    j = ctx.db.get(ScanJob, job_id)
+    if not j or j.organization_id != ctx.org_id:
+        raise HTTPException(404, "Job not found")
+    return _job_view(j)
+
+
+def _scope(ctx: OrgContext, scope_id: int) -> AuthorizedScope:
+    sc = ctx.db.get(AuthorizedScope, scope_id)
+    if not sc or sc.organization_id != ctx.org_id:
+        raise HTTPException(404, "Scope not found")
+    return sc
+
+
+def _scope_view(sc: AuthorizedScope) -> dict:
+    return {"id": sc.id, "domain": sc.domain, "asset_id": sc.asset_id, "active": sc.active, "allow_private": sc.allow_private,
+            "authorized_by": sc.authorized_by, "statement": sc.statement, "created_at": sc.created_at}
+
+
+@router.post("/scopes", status_code=201)
+def register_scope(body: ScopeIn, ctx: OrgContext = Depends(org_access("admin"))):
+    """Registers an explicit authorization to assess a domain. Only admins can attest authorization."""
+    try:
+        domain = surface_svc.validate_domain(body.domain)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if ctx.db.scalar(select(AuthorizedScope).where(AuthorizedScope.organization_id == ctx.org_id, AuthorizedScope.domain == domain)):
+        raise HTTPException(409, "Scope already registered")
+    asset = ctx.db.scalar(select(Asset).where(Asset.organization_id == ctx.org_id, Asset.name == domain))
+    if not asset:
+        asset = Asset(organization_id=ctx.org_id, name=domain, kind="domain", criticality="medium", internet_exposed=False)
+        ctx.db.add(asset)
+        ctx.db.flush()
+    sc = AuthorizedScope(organization_id=ctx.org_id, asset_id=asset.id, domain=domain, statement=body.statement, authorized_by=ctx.user.id, allow_private=body.allow_private)
+    ctx.db.add(sc)
+    ctx.db.commit()
+    audit(ctx.db, ctx.org_id, ctx.user.id, "scope.register", domain, allow_private=body.allow_private)
+    return _scope_view(sc)
+
+
+@router.get("/scopes")
+def list_scopes(ctx: OrgContext = Depends(org_access("viewer"))):
+    return [_scope_view(s) for s in ctx.db.scalars(select(AuthorizedScope).where(AuthorizedScope.organization_id == ctx.org_id).order_by(AuthorizedScope.id))]
+
+
+@router.post("/scopes/{scope_id}/deactivate")
+def deactivate_scope(scope_id: int, ctx: OrgContext = Depends(org_access("admin"))):
+    sc = _scope(ctx, scope_id)
+    sc.active = False
+    ctx.db.commit()
+    audit(ctx.db, ctx.org_id, ctx.user.id, "scope.deactivate", sc.domain)
+    return _scope_view(sc)
+
+
+@router.post("/scopes/{scope_id}/assess")
+def assess_scope(scope_id: int, body: AssessIn, ctx: OrgContext = Depends(org_access("analyst"))):
+    from datetime import datetime, timezone
+    import time
+    sc = _scope(ctx, scope_id)
+    if not sc.active:
+        raise HTTPException(403, "Scope is deactivated")
+    last = ctx.db.scalar(select(SurfaceAssessment).where(SurfaceAssessment.scope_id == sc.id).order_by(SurfaceAssessment.id.desc()))
+    if last:
+        age = (datetime.now(timezone.utc) - last.created_at.replace(tzinfo=timezone.utc)).total_seconds()
+        if age < settings.surface_min_interval_seconds:
+            raise HTTPException(429, f"Rate limited: wait {int(settings.surface_min_interval_seconds - age) + 1}s before reassessing this domain")
+    started = time.monotonic()
+    try:
+        res = surface_svc.assess(sc.domain, sc.allow_private, body.ports)
+    except surface_svc.ScopeViolation as e:
+        audit(ctx.db, ctx.org_id, ctx.user.id, "surface.denied", sc.domain, reason=str(e)[:200])
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    asset = ctx.db.get(Asset, sc.asset_id)
+    if any(surface_svc.is_public(a) for a in res["addresses"]) and any(p["class"] == "web" for p in res["open_ports"]):
+        asset.internet_exposed = True
+    ex = ingest_result(ctx.db, ctx.org_id, asset, surface_svc.SCANNER, surface_svc.to_scan_result(surface_svc.derive_findings(res), int((time.monotonic() - started) * 1000)))
+    diff = surface_svc.exposure_diff(last.results if last else None, res)
+    rec = SurfaceAssessment(organization_id=ctx.org_id, scope_id=sc.id, results=res, changes=diff)
+    ctx.db.add(rec)
+    ctx.db.commit()
+    posture_svc.take_snapshot(ctx.db, ctx.org_id)
+    audit(ctx.db, ctx.org_id, ctx.user.id, "surface.assess", sc.domain, open_ports=[p["port"] for p in res["open_ports"]])
+    return {"assessment_id": rec.id, "results": res, "changes": diff, "findings": ex.summary}
+
+
+@router.get("/scopes/{scope_id}/history")
+def scope_history(scope_id: int, ctx: OrgContext = Depends(org_access("viewer"))):
+    sc = _scope(ctx, scope_id)
+    rows = ctx.db.scalars(select(SurfaceAssessment).where(SurfaceAssessment.scope_id == sc.id).order_by(SurfaceAssessment.id.desc()).limit(50)).all()
+    return [{"id": r.id, "at": r.created_at, "open_ports": [p["port"] for p in r.results["open_ports"]], "changes": r.changes, "results": r.results} for r in rows]

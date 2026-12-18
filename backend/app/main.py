@@ -6,11 +6,13 @@ from sqlalchemy import text
 
 from .api import auth, orgs
 from .config import settings
+from .services import jobs
 from .db import Base, SessionLocal, engine
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)  # dev convenience; production uses Alembic migrations
+    jobs.recover_interrupted()
     yield
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import resource
 import subprocess
 import time
@@ -38,7 +39,9 @@ class NormalizedFinding:
     @property
     def fingerprint(self) -> str:
         """Stable identity used for deduplication across scans."""
-        key = "|".join(str(x) for x in (self.category, self.rule_id, self.file_path, self.line, self.package, self.package_version))
+        ident = self.cve_id if (self.category == "sca" and self.cve_id) else self.rule_id
+        path = None if self.category == "sca" else self.file_path  # same package from different manifests/scanners = same issue
+        key = "|".join(str(x) for x in (self.category, ident, path, self.line, self.package, self.package_version))
         return hashlib.sha256(key.encode()).hexdigest()
 
 
@@ -125,7 +128,9 @@ class ScannerAdapter(ABC):
             return self._version_cache
         try:
             out = subprocess.run([self.name, "--version"], capture_output=True, text=True, timeout=90, env={**scanner_env(), **{k: v for k, v in os.environ.items() if k in _ENV_PASSTHROUGH}})
-            self._version_cache = (out.stdout or out.stderr).strip().splitlines()[-1]
+            text = (out.stdout or out.stderr).strip()
+            m = re.search(r"\d+\.\d+(?:\.\d+)?(?:[\w.+-]*)", text)
+            self._version_cache = f"{self.name} {m.group(0)}" if m else text.splitlines()[-1]
             return self._version_cache
         except Exception:
             return None

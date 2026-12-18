@@ -192,3 +192,45 @@ class AiInvestigation(Base):
     provider: Mapped[str] = mapped_column(String(30))
     response: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ScanJob(Base):
+    """Asynchronous scan request executed by the in-process worker pool."""
+    __tablename__ = "scan_jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    path: Mapped[str] = mapped_column(String(1000))
+    scanners: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)  # queued|running|done|failed
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthorizedScope(Base):
+    """Explicit, recorded authorization to assess a domain. No scope -> no external assessment."""
+    __tablename__ = "authorized_scopes"
+    __table_args__ = (UniqueConstraint("organization_id", "domain"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    domain: Mapped[str] = mapped_column(String(253))
+    statement: Mapped[str] = mapped_column(Text)  # the authorization attestation text
+    authorized_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    allow_private: Mapped[bool] = mapped_column(default=False)  # permit private/loopback addresses (own internal hosts)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SurfaceAssessment(Base):
+    __tablename__ = "surface_assessments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    scope_id: Mapped[int] = mapped_column(ForeignKey("authorized_scopes.id"), index=True)
+    results: Mapped[dict] = mapped_column(JSON)
+    changes: Mapped[dict] = mapped_column(JSON, default=dict)  # exposure diff against the previous assessment
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

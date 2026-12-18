@@ -101,3 +101,21 @@ class SbomIn(BaseModel):
 
 class AskIn(BaseModel):
     question: str = Field(min_length=3, max_length=500)
+
+
+class ScopeIn(BaseModel):
+    domain: str = Field(min_length=3, max_length=253)
+    statement: str = Field(min_length=20, max_length=1000, description="Attestation that you own or are authorized to assess this domain")
+    authorization_confirmed: bool
+    allow_private: bool = False
+
+    @field_validator("authorization_confirmed")
+    @classmethod
+    def _must_confirm(cls, v: bool) -> bool:
+        if not v:
+            raise ValueError("You must confirm you are authorized to assess this domain")
+        return v
+
+
+class AssessIn(BaseModel):
+    ports: list[int] | None = Field(default=None, max_length=11)

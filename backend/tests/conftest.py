@@ -41,3 +41,16 @@ def make_org(client, email, org, password="correct-horse-battery"):
     assert r.status_code == 201, r.text
     tok = client.post("/auth/login", json={"email": email, "password": password}).json()["access_token"]
     return r.json()["organization_id"], {"Authorization": f"Bearer {tok}"}
+
+
+INFRA = str(REPO_ROOT / "samples" / "vulnerable-infra")
+
+
+@pytest.fixture
+def tools(monkeypatch):
+    """Points scanner processes at the isolated tools directory when present (.tools/bin)."""
+    from app.config import settings
+    bin_dir = REPO_ROOT / ".tools" / "bin"
+    if bin_dir.exists():
+        monkeypatch.setattr(settings, "tools_path", str(bin_dir))
+    return bin_dir
