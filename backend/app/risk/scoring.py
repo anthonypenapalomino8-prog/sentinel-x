@@ -8,13 +8,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 SEVERITY_BASE = {"critical": 90.0, "high": 70.0, "medium": 45.0, "low": 20.0, "info": 5.0}
-CRITICALITY_WEIGHT = {"low": 0.7, "medium": 0.9, "high": 1.1, "critical": 1.3}
+CRITICALITY_WEIGHT = {"low": 0.8, "medium": 0.9, "high": 1.0, "critical": 1.1}
 CONFIDENCE_WEIGHT = {"high": 1.0, "medium": 0.85, "low": 0.6}
 CRITICALITY_ORDER = ["low", "medium", "high", "critical"]
-EXPOSURE_MULTIPLIER = 1.15
+EXPOSURE_MULTIPLIER = 1.1
 EPSS_MAX_BONUS = 15.0
 KEV_BONUS = 15.0
-METHODOLOGY_VERSION = "1.0"
+METHODOLOGY_VERSION = "1.1"
 
 
 @dataclass
@@ -50,11 +50,11 @@ def classify_evidence(category: str, confidence: str) -> str:
 
 
 def risk_category(score: float) -> str:
-    if score >= 80:
+    if score >= 85:
         return "critical"
-    if score >= 60:
+    if score >= 65:
         return "high"
-    if score >= 35:
+    if score >= 40:
         return "medium"
     return "low"
 

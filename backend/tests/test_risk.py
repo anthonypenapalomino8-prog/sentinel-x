@@ -44,3 +44,21 @@ def test_propagation_handles_cycles():
 
 def test_max_criticality_default():
     assert max_criticality([]) == "medium"
+
+
+def test_plain_high_severity_never_reaches_critical_even_on_worst_asset():
+    """Regression: v1.0 scored these 100/critical, saturating the scale."""
+    r = score_finding(RiskInput(severity="high", confidence="high", asset_criticality="critical", internet_exposed=True))
+    assert r.score < 85 and r.category == "high"
+
+
+def test_strong_intel_can_still_reach_critical():
+    r = score_finding(RiskInput(severity="high", confidence="high", cvss=9.8, epss=0.9, in_kev=True, asset_criticality="critical", internet_exposed=True))
+    assert r.category == "critical"
+
+
+def test_scores_remain_distinguishable():
+    a = score_finding(RiskInput(severity="high", asset_criticality="critical", internet_exposed=True)).score
+    b = score_finding(RiskInput(severity="high", asset_criticality="low")).score
+    c = score_finding(RiskInput(severity="medium", asset_criticality="medium")).score
+    assert a > b > c and len({a, b, c}) == 3

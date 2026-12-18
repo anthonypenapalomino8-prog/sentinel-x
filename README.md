@@ -4,33 +4,34 @@ Cybersecurity intelligence and vulnerability management platform for **authorize
 It collects findings from real scanners, relates them to assets and business criticality, and produces an
 **explainable** remediation priority queue.
 
-> **Status: early foundation (v0.1.0).** See [PROJECT_STATUS.md](PROJECT_STATUS.md) for exactly what is verified
+> **Status: working backend + web UI (v0.2.0).** See [PROJECT_STATUS.md](PROJECT_STATUS.md) for exactly what is verified
 > and what is only planned. Nothing here is claimed to work unless a test executes it.
 
-## What works today (verified by tests)
+## What works today (verified by tests unless noted)
 
-- Registration/login (bcrypt + JWT), login rate limiting, role-based access (admin / analyst / viewer).
-- Organization isolation: every query is scoped by `organization_id`; non-members get `404`.
-- Asset inventory with criticality, environment, exposure and asset relationships.
-- Scanner adapter framework with **real Bandit and pip-audit executions**, normalized findings,
-  fingerprint-based deduplication, secret redaction, scanner execution metadata.
-- Scan scope enforcement: scans are only allowed under a configured workspace root; denials are audited.
-- Explainable risk scoring with criticality propagation across asset relationships
-  ([docs/RISK_SCORING.md](docs/RISK_SCORING.md)).
-- Audit log and health endpoint.
+- **Auth and tenancy:** bcrypt + JWT, RBAC (admin/analyst/viewer), strict per-organization isolation, login rate limiting.
+- **Real scanners:** Bandit, pip-audit, Semgrep (bundled offline rules) and Gitleaks, run as restricted subprocesses; normalized, deduplicated, secret-redacted findings.
+- **Explainable prioritization:** 0-100 heuristic score (not CVSS) with criticality propagation across asset relationships, evidence classes
+  (confirmed / potential exposure / unverified) and per-factor reasoning ([docs/RISK_SCORING.md](docs/RISK_SCORING.md)).
+- **Remediation lifecycle:** state machine, risk acceptance needs justification + admin, assignment, due dates, history, **rescan verification** with before/after summary.
+- **Vulnerability intelligence:** NVD / FIRST EPSS / CISA KEV parsers with per-field sources; failures never erase data or invent values (live calls unverified).
+- **CycloneDX 1.5 SBOM** from `requirements.txt` and `package-lock.json`.
+- **Dashboard, CSV and PDF reports**, audit log, posture trend.
+- **AI analyst:** deterministic demo mode, answers cite real finding IDs, a grounding guard strips unknown citations, nothing is executed without human approval.
+- **Web UI:** Next.js app (overview, priorities with risk paths, findings, assets/scans, vulnerabilities, AI analyst, reports, audit).
 
-## Not implemented yet
-
-Frontend, Semgrep/Trivy/Grype/Gitleaks/Checkov adapters, live NVD/OSV/KEV/EPSS clients, SBOM generation,
-Celery/Redis jobs, Alembic migrations, remediation workflow, reports, AI analyst. Planned in [NEXT_STEPS.md](NEXT_STEPS.md).
+## Not verified / not implemented
+Docker/Compose, PostgreSQL, GitHub Actions, live NVD/EPSS/KEV, Anthropic provider and Playwright E2E are written but unverified.
+Trivy/Grype/Checkov, attack-surface module, async job queue, risk graph view are planned. Details in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Quick start
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -r backend/requirements.txt bandit pip-audit
-cd backend && python -m pytest -q          # 26 tests
+pip install -r backend/requirements.txt bandit==1.9.4 pip-audit==2.10.1
+cd backend && python -m pytest -q          # 66 tests
 SENTINEL_SCAN_ROOT=$PWD/../samples uvicorn app.main:app --reload   # http://localhost:8000/docs
+cd ../frontend && npm ci && npm run dev    # http://localhost:3000   (see docs/DEMO_GUIDE.md for demo data)
 ```
 
 Set `SENTINEL_JWT_SECRET` to a random 32+ byte value outside development.
