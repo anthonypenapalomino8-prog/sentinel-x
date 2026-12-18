@@ -1,4 +1,10 @@
 # Changelog
+## 0.4.0
+- Fix verification now requires that NO detector still reports a finding; Checkov/Trivy equivalent IaC rules merge (evidence-derived catalogue).
+- Session hardening: token versioning, change-password, sign-out-everywhere, production secret guard.
+- Observability: JSON access/error logs with request ids, safe 500s, `/health/ready`, per-organization `/ops` telemetry.
+- Executive PDF covers all required sections; findings CSV includes closed findings and workflow columns.
+- Fixed: failed intelligence refresh stored empty records counted as "intelligence available".
 ## 0.3.0
 - Checkov, Trivy (config) and Grype adapters; cross-scanner deduplication for SCA; `skipped` scanner status.
 - Asynchronous scan jobs with polling, queue limits and restart recovery.

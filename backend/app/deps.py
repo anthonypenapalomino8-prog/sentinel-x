@@ -13,9 +13,9 @@ bearer = HTTPBearer(auto_error=False)
 
 
 def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
-    uid = decode_token(creds.credentials) if creds else None
-    user = db.get(User, uid) if uid else None
-    if not user:
+    decoded = decode_token(creds.credentials) if creds else None
+    user = db.get(User, decoded[0]) if decoded else None
+    if not user or user.token_version != decoded[1]:  # revoked by password change / logout-all
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing credentials")
     return user
 

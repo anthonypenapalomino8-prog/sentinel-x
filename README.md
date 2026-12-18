@@ -30,8 +30,8 @@ Celery/Redis, container image scanning, ZAP, SPDX and MFA are planned. Details i
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -r backend/requirements.txt bandit==1.9.4 pip-audit==2.10.1
-cd backend && python -m pytest -q          # 96 tests
+pip install -r backend/requirements.txt -r backend/requirements-dev.txt bandit==1.9.4 pip-audit==2.10.1
+cd backend && python -m pytest -q          # 114 tests
 SENTINEL_SCAN_ROOT=$PWD/../samples uvicorn app.main:app --reload   # http://localhost:8000/docs
 cd ../frontend && npm ci && npm run dev    # http://localhost:3000   (see docs/DEMO_GUIDE.md for demo data)
 ```

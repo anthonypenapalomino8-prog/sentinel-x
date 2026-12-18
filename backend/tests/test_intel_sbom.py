@@ -112,3 +112,18 @@ def test_sbom_endpoint_valid_cyclonedx(client):
 def test_sbom_vulnerabilities_only_from_findings():
     doc = build_cyclonedx("x", [{"ecosystem": "pypi", "name": "a", "version": "1"}], [], [], "0")
     assert "vulnerabilities" not in doc
+
+
+def test_total_refresh_failure_stores_nothing_and_counts_as_missing(client, monkeypatch):
+    """Regression: a refresh where every source failed created empty rows that were then counted as 'intelligence available'."""
+    from app.db import SessionLocal
+    from app.models import CveIntel
+    org, h = make_org(client, "a@acme.io", "Acme")
+    _seed_finding(client, org, h)
+    monkeypatch.setattr(intel_svc, "get_intel_client", lambda: intel_svc.IntelClient(_transport(fail=("nvd", "first.org", "cisa")), sleep=lambda s: None))
+    rep = client.post(f"/orgs/{org}/intel/refresh", headers=h).json()
+    assert rep["sources"] == {"nvd": "partial", "epss": "failed", "kev": "failed"}
+    with SessionLocal() as db:
+        assert db.get(CveIntel, "CVE-2099-0001") is None
+    assert client.get(f"/orgs/{org}/dashboard", headers=h).json()["observed"]["cves_without_intel"] == 1
+    assert client.get(f"/orgs/{org}/vulnerabilities", headers=h).json()[0]["intel_status"] == "not_fetched"

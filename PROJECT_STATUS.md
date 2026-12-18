@@ -1,7 +1,7 @@
-# PROJECT STATUS (v0.3.0)
+# PROJECT STATUS (v0.4.0)
 
-## Implemented and verified (96 backend tests; frontend typechecks and builds 17 pages; live API smoke tests)
-- Auth (bcrypt, JWT), RBAC, org isolation, login rate limit, member management (last-admin protection), audit log.
+## Implemented and verified (114 backend tests; frontend typechecks and builds 17 pages; live API smoke tests)
+- Auth (bcrypt, JWT with revocable token versions, change-password, sign-out-everywhere), RBAC, org isolation, login rate limit, member management (last-admin protection), audit log.
 - Assets, relationships, criticality propagation, risk graph API.
 - Scanners with REAL executions: Bandit, pip-audit (needs PyPI), Semgrep (offline rules), Gitleaks (redacted), Checkov, Trivy `config`.
 - Normalization, dedup (within scan, across scanners for SCA), redaction, failed != clean, skipped status.
@@ -16,14 +16,17 @@
 - Web UI (Next.js 14): landing, login, overview, priorities, risk graph, findings, vulnerabilities, assets/scans, SBOM explorer,
   attack surface, AI analyst, reports, audit, settings.
 
+- JSON structured logging with request ids, safe error responses, readiness probe, scanner reliability telemetry.
+- Multi-detector fix verification; Checkov/Trivy rule merging (17 evidence-derived pairs).
+- Executive PDF with all 9 required sections (visually inspected from rendered output).
+
 ## Implemented, NOT verified
 Grype scans (DB host blocked), Trivy vulnerability mode, live NVD/EPSS/KEV, Anthropic provider, Docker/Compose, GitHub Actions,
 PostgreSQL, Playwright E2E, visual rendering/accessibility in a real browser, public-internet surface assessment (only localhost tested).
 
 ## Known limitations
-IaC findings from Checkov and Trivy are not merged (same misconfiguration can appear twice). Job queue is in-process (no Celery/Redis).
-Scanners are process-isolated, not container-isolated. No MFA, token revocation or password reset. Fix verification attributes a finding to its
-first detector, so a CVE also reported by another scanner can be marked verified when only the first stops reporting it.
+IaC merging covers only the 17 rule pairs in `scanners/iac_catalog.py`; other rules can still appear twice. Job queue is in-process (no Celery/Redis).
+Scanners are process-isolated, not container-isolated. No MFA or emailed password reset.
 Demo has no dependency-tree graph, SPDX export, ZAP, project/repository entities or approvals table.
 
 ## Bugs found by running real data (all fixed, regression-tested)

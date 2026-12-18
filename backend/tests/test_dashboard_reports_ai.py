@@ -1,3 +1,4 @@
+import io
 import pytest
 
 from app.services import analyst
@@ -111,3 +112,31 @@ def test_ai_is_org_isolated(scanned):
     r = c.post(f"/orgs/{org_b}/ai/ask", json={"question": "what to fix first"}, headers=h_b).json()
     assert r["citations"] == []
     assert c.post(f"/orgs/{org}/ai/ask", json={"question": "what to fix first"}, headers=h_b).status_code == 404
+
+
+def test_csv_includes_closed_findings_and_workflow_columns(scanned):
+    import csv, io
+    c, org, h = scanned
+    fid = c.get(f"/orgs/{org}/findings", headers=h).json()[0]["id"]
+    c.patch(f"/orgs/{org}/findings/{fid}/status", json={"status": "remediated"}, headers=h)
+    rows = list(csv.DictReader(io.StringIO(c.get(f"/orgs/{org}/reports/findings.csv", headers=h).text)))
+    closed = next(r for r in rows if r["finding_id"] == str(fid))
+    assert closed["status"] == "remediated" and closed["score"] == "" and closed["detectors"] == "bandit"  # no estimate for closed items
+    open_row = next(r for r in rows if r["finding_id"] != str(fid))
+    assert open_row["score"] and open_row["rank"] and open_row["fix_verified"] == "False"
+    assert {"severity", "status", "file_path", "assignee_id", "due_date"} <= set(rows[0])
+
+
+def test_pdf_has_all_report_sections(scanned):
+    from pypdf import PdfReader
+    c, org, h = scanned
+    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(c.get(f"/orgs/{org}/reports/executive.pdf", headers=h).content)).pages)
+    for section in ["1. Security posture overview (Observed)", "2. Asset inventory", "3. Vulnerability distribution", "4. Critical and known-exploited",
+                    "5. Dependency risks", "6. Infrastructure misconfigurations", "7. Risk prioritization (Estimated)", "8. Remediation progress", "9. Historical trend"]:
+        assert section in text, section
+    assert "not CVSS" in text and "shop" in text
+
+
+def test_pdf_for_empty_org_does_not_crash(client):
+    org, h = make_org(client, "a@acme.io", "Acme")
+    assert client.get(f"/orgs/{org}/reports/executive.pdf", headers=h).content.startswith(b"%PDF")

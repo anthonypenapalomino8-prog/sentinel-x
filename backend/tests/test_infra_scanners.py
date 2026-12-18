@@ -97,3 +97,26 @@ def test_grype_real_execution_or_honest_failure(tools):
         assert isinstance(res.findings, list)
     else:
         assert res.status == "failed" and res.error and res.findings == []
+
+
+def test_iac_equivalent_rules_share_fingerprint_unmapped_do_not():
+    def mk(rule, line):
+        return NormalizedFinding(scanner="x", category="iac", rule_id=rule, title="t", severity="low", file_path="Dockerfile", line=line)
+    assert mk("CKV_DOCKER_3", 1).fingerprint == mk("AVD-DS-0002", None).fingerprint == mk("DS-0002", 7).fingerprint
+    assert mk("CKV_DOCKER_3", 1).fingerprint != mk("CKV_DOCKER_2", 1).fingerprint
+    assert mk("CKV_K8S_999", 1).fingerprint != mk("CKV_K8S_999", 2).fingerprint  # unmapped rules stay location-specific
+
+
+def test_real_checkov_and_trivy_merge_on_sample(client, tools):
+    """Both real scanners on the same infra: equivalent misconfigurations are one finding with two detectors."""
+    from conftest import make_org
+    _need(tools, "checkov"); _need(tools, "trivy")
+    org, h = make_org(client, "a@acme.io", "Acme")
+    a = client.post(f"/orgs/{org}/assets", json={"name": "infra", "kind": "repository"}, headers=h).json()
+    r = client.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": INFRA, "scanners": ["checkov", "trivy"]}, headers=h).json()
+    fs = client.get(f"/orgs/{org}/findings", headers=h).json()
+    merged = [f for f in fs if len(f["evidence"]["detectors"]) == 2]
+    assert len(merged) >= 10 and all(set(f["evidence"]["detectors"]) == {"checkov", "trivy"} for f in merged)
+    root = next(f for f in fs if f["file_path"] == "Dockerfile" and f["rule_id"] in ("CKV_DOCKER_3", "AVD-DS-0002"))
+    assert root["evidence"]["also_detected_by"] and root["severity"] == "high"  # Trivy's real severity beats Checkov's default
+    assert r[1]["summary"]["still_present"] >= 10

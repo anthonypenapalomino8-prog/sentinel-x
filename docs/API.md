@@ -4,10 +4,13 @@ Generated from the FastAPI OpenAPI schema (`/docs` serves the interactive versio
 
 | Method | Path | Min. role | Summary |
 |---|---|---|---|
+| POST | `/auth/change-password` | authenticated | Change password |
 | POST | `/auth/login` | public | Login |
+| POST | `/auth/logout-all` | authenticated | Logout all |
 | GET | `/auth/me` | authenticated | Me |
 | POST | `/auth/register` | public | Register |
 | GET | `/health` | public | Health |
+| GET | `/health/ready` | public | Ready |
 | POST | `/orgs/{org_id}/ai/ask` | analyst | Ai ask |
 | POST | `/orgs/{org_id}/assets` | analyst | Create asset |
 | GET | `/orgs/{org_id}/assets` | viewer | List assets |
@@ -28,6 +31,7 @@ Generated from the FastAPI OpenAPI schema (`/docs` serves the interactive versio
 | GET | `/orgs/{org_id}/members` | admin | Members |
 | POST | `/orgs/{org_id}/members` | admin | Add member |
 | PATCH | `/orgs/{org_id}/members/{user_id}` | admin | Change role |
+| GET | `/orgs/{org_id}/ops` | viewer | Operations |
 | POST | `/orgs/{org_id}/relationships` | analyst | Create relationship |
 | GET | `/orgs/{org_id}/reports/executive.pdf` | viewer | Report pdf |
 | GET | `/orgs/{org_id}/reports/findings.csv` | viewer | Report csv |

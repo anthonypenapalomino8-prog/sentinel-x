@@ -18,6 +18,9 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
     headers: { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(init.headers ?? {}) },
   });
   if (!res.ok) {
+    if (res.status === 401 && t && typeof window !== "undefined" && !path.startsWith("/auth/login") && !path.startsWith("/auth/change-password")) {
+      token.clear(); window.location.href = "/login";  // expired or revoked session
+    }
     let detail = res.statusText;
     try {
       const body = await res.json();
@@ -38,4 +41,9 @@ export async function download(path: string, filename: string): Promise<void> {
   const a = document.createElement("a");
   a.href = url; a.download = filename; a.click();
   URL.revokeObjectURL(url);
+}
+
+export async function logoutEverywhere(): Promise<void> {
+  await request("/auth/logout-all", { method: "POST" });
+  token.clear();
 }

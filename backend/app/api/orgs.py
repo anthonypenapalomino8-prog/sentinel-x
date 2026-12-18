@@ -151,7 +151,7 @@ def comment(finding_id: int, body: CommentIn, ctx: OrgContext = Depends(org_acce
 
 
 def _intel_view(i: CveIntel | None) -> dict | None:
-    if not i:
+    if not intel_svc.has_intel(i):
         return None
     return {"cvss": i.cvss_score, "epss": i.epss_score, "in_kev": i.in_kev, "description": i.description,
             "sources": i.field_timestamps, "fetched_at": i.fetched_at}
@@ -182,7 +182,7 @@ def list_vulnerabilities(q: str | None = None, ctx: OrgContext = Depends(org_acc
         if q and q.lower() not in cid.lower() and not any(q.lower() in p.lower() for p in g["packages"]):
             continue
         out.append({**g, "packages": sorted(g["packages"]), "fixed_versions": sorted(g["fixed_versions"]),
-                    "intel": _intel_view(intel.get(cid)), "intel_status": "available" if cid in intel else "not_fetched"})
+                    "intel": _intel_view(intel.get(cid)), "intel_status": "available" if intel_svc.has_intel(intel.get(cid)) else "not_fetched"})
     return out
 
 
@@ -238,8 +238,17 @@ def dashboard(ctx: OrgContext = Depends(org_access("viewer"))):
 @router.get("/reports/findings.csv")
 def report_csv(ctx: OrgContext = Depends(org_access("viewer"))):
     audit(ctx.db, ctx.org_id, ctx.user.id, "report.csv")
-    body = reports_svc.findings_csv(build_priority_queue(ctx.db, ctx.org_id))
-    return Response(body, media_type="text/csv", headers={"Content-Disposition": "attachment; filename=sentinelx-findings.csv"})
+    scored = {q["finding_id"]: q for q in build_priority_queue(ctx.db, ctx.org_id)}
+    names = {a.id: a.name for a in ctx.db.scalars(select(Asset).where(Asset.organization_id == ctx.org_id))}
+    rows = []
+    for f in ctx.db.scalars(select(Finding).where(Finding.organization_id == ctx.org_id).order_by(Finding.id)):
+        q = scored.get(f.id, {})
+        rows.append({"finding_id": f.id, "rank": q.get("rank"), "asset": names.get(f.asset_id), "title": f.title, "scanner": f.scanner, "detectors": "+".join(f.evidence.get("detectors", [f.scanner])),
+                     "severity": f.severity, "status": f.status, "category": f.category, "cve_id": f.cve_id, "package": f.package, "package_version": f.package_version,
+                     "fixed_version": f.fixed_version, "file_path": f.file_path, "line": f.line, "score": q.get("score"), "risk_category": q.get("risk_category"),
+                     "evidence_class": q.get("evidence_class"), "effective_criticality": q.get("effective_criticality"), "assignee_id": f.assignee_id,
+                     "due_date": f.due_date.date().isoformat() if f.due_date else None, "fix_verified": bool(f.verified_at)})
+    return Response(reports_svc.findings_csv(rows), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=sentinelx-findings.csv"})
 
 
 @router.get("/reports/executive.pdf")
@@ -247,7 +256,7 @@ def report_pdf(ctx: OrgContext = Depends(org_access("viewer"))):
     from ..models import Organization
     org = ctx.db.get(Organization, ctx.org_id)
     audit(ctx.db, ctx.org_id, ctx.user.id, "report.pdf")
-    pdf = reports_svc.executive_pdf(org.name, posture_svc.dashboard(ctx.db, ctx.org_id))
+    pdf = reports_svc.executive_pdf(org.name, posture_svc.executive_data(ctx.db, ctx.org_id))
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": "attachment; filename=sentinelx-executive.pdf"})
 
 
@@ -461,3 +470,22 @@ def change_role(user_id: int, body: RoleIn, ctx: OrgContext = Depends(org_access
     ctx.db.commit()
     audit(ctx.db, ctx.org_id, ctx.user.id, "member.role", f"user:{user_id}", old=old, new=body.role)
     return {"user_id": user_id, "role": body.role}
+
+
+@router.get("/ops")
+def operations(ctx: OrgContext = Depends(org_access("viewer"))):
+    """Operational telemetry: scanner reliability and duration, job states and recent failures for this organization."""
+    execs = ctx.db.scalars(select(ScannerExecution).where(ScannerExecution.organization_id == ctx.org_id)).all()
+    per: dict[str, dict] = {}
+    for e in execs:
+        d = per.setdefault(e.scanner, {"scanner": e.scanner, "runs": 0, "success": 0, "failed": 0, "skipped": 0, "timeout": 0, "total_ms": 0})
+        d["runs"] += 1
+        d[e.status if e.status in ("success", "failed", "skipped", "timeout") else "failed"] += 1
+        d["total_ms"] += e.duration_ms or 0
+    scanners = [{**{k: v for k, v in d.items() if k != "total_ms"}, "avg_ms": d["total_ms"] // max(d["runs"] - d["skipped"], 1),
+                 "failure_rate": round((d["failed"] + d["timeout"]) / max(d["runs"] - d["skipped"], 1), 3)} for d in per.values()]
+    jobs: dict[str, int] = {}
+    for j in ctx.db.scalars(select(ScanJob).where(ScanJob.organization_id == ctx.org_id)):
+        jobs[j.status] = jobs.get(j.status, 0) + 1
+    failures = [{"scanner": e.scanner, "at": e.started_at, "error": (e.error or "")[:200]} for e in sorted(execs, key=lambda x: x.id, reverse=True) if e.status in ("failed", "timeout")][:10]
+    return {"scanners": sorted(scanners, key=lambda x: x["scanner"]), "jobs": jobs, "recent_failures": failures}

@@ -128,3 +128,8 @@ class MemberIn(BaseModel):
 
 class RoleIn(BaseModel):
     role: Role
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)

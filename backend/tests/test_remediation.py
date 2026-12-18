@@ -97,3 +97,52 @@ def test_duplicate_findings_within_one_scan_are_deduplicated(client, monkeypatch
     a = client.post(f"/orgs/{org}/assets", json={"name": "r", "kind": "repository"}, headers=h).json()
     r = client.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": SAMPLE, "scanners": ["dup"]}, headers=h)
     assert r.status_code == 201 and len(client.get(f"/orgs/{org}/findings", headers=h).json()) == 1
+
+
+def _two_tool_setup(client, monkeypatch, detectors):
+    """Fake scanners tool-a/tool-b whose current output can be switched between scans."""
+    from app.scanners import registry
+    from app.scanners.base import NormalizedFinding, ScanResult, ScannerAdapter
+    state = {"a": True, "b": True}
+
+    def make(name, key):
+        class T(ScannerAdapter):
+            category = "sca"
+            def command(self, t): return []
+            def parse(self, s, t): return []
+            def run(self, target):
+                fs = [NormalizedFinding(scanner=name, category="sca", rule_id="X", title="t", severity="medium", cve_id="CVE-2099-0007", package="p", package_version="1")] if state[key] else []
+                return ScanResult(name, "1", "success", 1, fs)
+        T.name = name
+        return T()
+    monkeypatch.setitem(registry.ADAPTERS, "tool-a", make("tool-a", "a"))
+    monkeypatch.setitem(registry.ADAPTERS, "tool-b", make("tool-b", "b"))
+    org, h = make_org(client, "a@acme.io", "Acme")
+    a = client.post(f"/orgs/{org}/assets", json={"name": "r", "kind": "repository"}, headers=h).json()
+    scan = lambda names: client.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": SAMPLE, "scanners": names}, headers=h).json()  # noqa: E731
+    scan(["tool-a", "tool-b"])
+    fid = client.get(f"/orgs/{org}/findings", headers=h).json()[0]["id"]
+    client.patch(f"/orgs/{org}/findings/{fid}/status", json={"status": "remediated"}, headers=h)
+    return client, org, h, fid, state, scan
+
+
+def test_fix_not_verified_while_another_scanner_still_reports(client, monkeypatch):
+    c, org, h, fid, state, scan = _two_tool_setup(client, monkeypatch, None)
+    state["a"] = False  # tool-a goes quiet, tool-b still sees the vulnerability
+    r = scan(["tool-a"])
+    assert r[0]["summary"]["pending_other_detectors"] == 1 and r[0]["summary"]["fix_verified"] == 0
+    f = c.get(f"/orgs/{org}/findings/{fid}", headers=h).json()
+    assert f["finding"]["verified_at"] is None and "verification pending" in f["history"][-1]["comment"]
+    state["b"] = False  # now tool-b also stops reporting it
+    r = scan(["tool-b"])
+    assert r[0]["summary"]["fix_verified"] == 1
+    assert c.get(f"/orgs/{org}/findings/{fid}", headers=h).json()["finding"]["verified_at"] is not None
+
+
+def test_any_detector_seeing_a_remediated_finding_reopens_it(client, monkeypatch):
+    c, org, h, fid, state, scan = _two_tool_setup(client, monkeypatch, None)
+    state["a"] = False
+    scan(["tool-a"])
+    r = scan(["tool-b"])  # tool-b still sees it
+    assert r[0]["summary"]["reopened"] == 1
+    assert c.get(f"/orgs/{org}/findings/{fid}", headers=h).json()["finding"]["status"] == "reopened"

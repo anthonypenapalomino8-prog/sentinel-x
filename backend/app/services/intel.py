@@ -69,6 +69,10 @@ class IntelClient:
         return parse_kev(r.json())
 
 
+def has_intel(row: CveIntel | None) -> bool:
+    return bool(row) and any(v is not None for v in (row.cvss_score, row.epss_score, row.in_kev, row.description))
+
+
 def get_intel_client() -> IntelClient:  # indirection so tests can inject a mock transport
     return IntelClient()
 
@@ -118,6 +122,8 @@ def refresh_intel(db: Session, cve_ids: list[str], client: IntelClient) -> dict:
             report["sources"]["nvd"] = "partial"
             report["errors"].append(f"nvd {i}: {type(e).__name__}")
     for row in rows.values():
+        if not has_intel(row):  # a failed refresh must not leave an empty record that looks like "intelligence available"
+            continue
         row.fetched_at = now
         db.add(row)
     db.commit()

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..config import settings
+from .iac_catalog import canonical_rule
 
 _ENV_PASSTHROUGH = ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "PIP_CERT",
                     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
@@ -39,9 +40,15 @@ class NormalizedFinding:
     @property
     def fingerprint(self) -> str:
         """Stable identity used for deduplication across scans."""
-        ident = self.cve_id if (self.category == "sca" and self.cve_id) else self.rule_id
-        path = None if self.category == "sca" else self.file_path  # same package from different manifests/scanners = same issue
-        key = "|".join(str(x) for x in (self.category, ident, path, self.line, self.package, self.package_version))
+        ident, path, line = self.rule_id, self.file_path, self.line
+        if self.category == "sca":
+            ident = self.cve_id or self.rule_id
+            path = None  # same package from different manifests/scanners = same issue
+        elif self.category == "iac":
+            canon = canonical_rule(self.rule_id)  # Checkov/Trivy equivalent rules share an identity
+            if canon:
+                ident, line = f"iac:{canon}", None  # tools disagree on the reported line of the same resource
+        key = "|".join(str(x) for x in (self.category, ident, path, line, self.package, self.package_version))
         return hashlib.sha256(key.encode()).hexdigest()
 
 

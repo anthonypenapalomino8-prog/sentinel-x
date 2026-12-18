@@ -1,16 +1,21 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from . import observability
 from .api import auth, orgs
+from .security import validate_settings
 from .config import settings
 from .services import jobs
 from .db import Base, SessionLocal, engine
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    for warning in validate_settings():
+        logging.getLogger("sentinelx.error").warning(warning)
     Base.metadata.create_all(engine)  # dev convenience; production uses Alembic migrations
     jobs.recover_interrupted()
     yield
@@ -20,6 +25,7 @@ app = FastAPI(title="SENTINEL X", version="0.1.0", lifespan=lifespan,
               description="Cybersecurity intelligence & vulnerability management platform")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(',') if o.strip()],
                    allow_methods=['GET', 'POST', 'PATCH'], allow_headers=['Authorization', 'Content-Type'])
+observability.install(app)
 app.include_router(auth.router)
 app.include_router(orgs.router)
 
@@ -31,6 +37,17 @@ async def security_headers(request, call_next):
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.get("/health/ready", tags=["observability"])
+def ready():
+    from sqlalchemy import func, select
+    from .models import ScanJob
+    with SessionLocal() as db:
+        db.execute(text("SELECT 1"))
+        running = db.scalar(select(func.count()).select_from(ScanJob).where(ScanJob.status == "running"))
+        queued = db.scalar(select(func.count()).select_from(ScanJob).where(ScanJob.status == "queued"))
+    return {"status": "ready", "database": "ok", "scan_jobs": {"running": running, "queued": queued}}
 
 
 @app.get("/health", tags=["observability"])
