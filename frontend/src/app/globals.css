@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body { background: #080D18; color: #E7ECF6; font-variant-numeric: tabular-nums; }
+body { font-size: 14px; line-height: 1.5; }
+:focus-visible { outline: 2px solid #37D0E6; outline-offset: 2px; }
+::selection { background: #0E3A45; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+input, select, textarea { background: #0E1526; border: 1px solid #1F2A42; border-radius: 4px; padding: 6px 10px; color: #E7ECF6; }
+input:focus, select:focus, textarea:focus { border-color: #37D0E6; outline: none; }

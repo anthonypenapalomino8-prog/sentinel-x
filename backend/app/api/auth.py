@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import audit
+from ..deps import audit, current_user
 from ..models import Membership, Organization, User
 from ..schemas import LoginIn, RegisterIn, TokenOut
 from ..security import create_token, hash_password, verify_password
@@ -42,3 +42,10 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Invalid credentials")
     audit(db, None, user.id, "auth.login")
     return TokenOut(access_token=create_token(user.id))
+
+
+@router.get("/me")
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.execute(select(Membership.organization_id, Membership.role, Organization.name)
+                      .join(Organization, Organization.id == Membership.organization_id).where(Membership.user_id == user.id)).all()
+    return {"id": user.id, "email": user.email, "organizations": [{"id": i, "name": n, "role": r} for i, r, n in rows]}

@@ -78,3 +78,11 @@ def test_unknown_scanner_rejected(client):
 
 def test_health(client):
     assert client.get("/health").json()["status"] == "ok"
+
+
+def test_me_lists_only_own_memberships(client):
+    org_a, h_a = make_org(client, "a@acme.io", "Acme")
+    make_org(client, "b@beta.io", "Beta")
+    me = client.get("/auth/me", headers=h_a).json()
+    assert me["email"] == "a@acme.io" and me["organizations"] == [{"id": org_a, "name": "Acme", "role": "admin"}]
+    assert client.get("/auth/me").status_code == 401
