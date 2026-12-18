@@ -1,0 +1,34 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from sqlalchemy import text
+
+from .api import auth, orgs
+from .db import Base, SessionLocal, engine
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    Base.metadata.create_all(engine)  # dev convenience; production uses Alembic migrations
+    yield
+
+
+app = FastAPI(title="SENTINEL X", version="0.1.0", lifespan=lifespan,
+              description="Cybersecurity intelligence & vulnerability management platform")
+app.include_router(auth.router)
+app.include_router(orgs.router)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/health", tags=["observability"])
+def health():
+    with SessionLocal() as db:
+        db.execute(text("SELECT 1"))
+    return {"status": "ok", "database": "ok"}

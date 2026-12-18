@@ -1,0 +1,78 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+Role = Literal["admin", "analyst", "viewer"]
+Criticality = Literal["low", "medium", "high", "critical"]
+
+
+class RegisterIn(BaseModel):
+    email: str = Field(max_length=255)
+    password: str = Field(min_length=12, max_length=128)
+    organization: str = Field(min_length=2, max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or v.startswith("@") or v.endswith("@") or " " in v:
+            raise ValueError("invalid email")
+        return v
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class AssetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    kind: Literal["application", "repository", "container", "infrastructure", "domain"]
+    criticality: Criticality = "medium"
+    environment: Literal["production", "staging", "development"] = "production"
+    internet_exposed: bool = False
+    owner: str | None = Field(default=None, max_length=255)
+
+
+class AssetOut(AssetIn):
+    id: int
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+
+class RelationshipIn(BaseModel):
+    source_id: int
+    target_id: int
+    relation: Literal["contains", "runs", "deployed_in", "supports"]
+
+
+class ScanIn(BaseModel):
+    path: str = Field(max_length=1000)
+    scanners: list[str] | None = None
+
+
+class FindingOut(BaseModel):
+    id: int
+    asset_id: int
+    scanner: str
+    category: str
+    rule_id: str
+    title: str
+    severity: str
+    confidence: str
+    file_path: str | None
+    line: int | None
+    package: str | None
+    package_version: str | None
+    cve_id: str | None
+    fixed_version: str | None
+    remediation: str | None
+    evidence: dict
+    status: str
+    model_config = {"from_attributes": True}
