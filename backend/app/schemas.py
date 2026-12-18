@@ -97,3 +97,7 @@ class CommentIn(BaseModel):
 
 class SbomIn(BaseModel):
     path: str = Field(max_length=1000)
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=3, max_length=500)

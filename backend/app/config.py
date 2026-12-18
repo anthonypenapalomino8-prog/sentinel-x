@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     environment: str = "development"
     scan_root: str = "/tmp/sentinelx-workspaces"  # scans are only allowed beneath this directory
     scan_memory_mb: int = 1024
+    ai_provider: str = "demo"  # demo | anthropic (anthropic is implemented but NOT verified)
+    ai_api_key: str | None = None
+    ai_model: str = "claude-sonnet-4-6"
+    tools_path: str = ""  # extra directory (e.g. an isolated venv/bin) prepended to PATH for scanner processes
     nvd_url: str = "https://services.nvd.nist.gov/rest/json/cves/2.0"
     nvd_api_key: str | None = None
     epss_url: str = "https://api.first.org/data/v1/epss"

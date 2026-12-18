@@ -17,3 +17,11 @@ def load_config(text: str):
 
 def fingerprint(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()  # B324 weak hash
+
+
+def get_user(cur, name: str):
+    cur.execute("SELECT * FROM users WHERE name = '" + name + "'")  # SQL injection (demo)
+
+
+def calc(expr: str):
+    return eval(expr)  # code injection (demo)

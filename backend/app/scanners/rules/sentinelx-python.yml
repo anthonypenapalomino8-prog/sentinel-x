@@ -1,0 +1,28 @@
+rules:
+  - id: sentinelx.python.eval-usage
+    languages: [python]
+    severity: ERROR
+    message: Use of eval() on dynamic input can lead to code injection.
+    pattern: eval(...)
+    metadata: {cwe: "CWE-95", fix: "Avoid eval; use ast.literal_eval or explicit parsing."}
+  - id: sentinelx.python.flask-debug-true
+    languages: [python]
+    severity: WARNING
+    message: Flask debug mode enabled; exposes the Werkzeug debugger.
+    pattern: $APP.run(..., debug=True, ...)
+    metadata: {cwe: "CWE-489", fix: "Disable debug in production."}
+  - id: sentinelx.python.requests-verify-false
+    languages: [python]
+    severity: WARNING
+    message: TLS certificate verification disabled.
+    pattern: requests.$FUNC(..., verify=False, ...)
+    metadata: {cwe: "CWE-295", fix: "Remove verify=False; configure a CA bundle instead."}
+  - id: sentinelx.python.sql-string-format
+    languages: [python]
+    severity: ERROR
+    message: SQL query built with string formatting; possible SQL injection.
+    pattern-either:
+      - pattern: $CUR.execute("..." % ...)
+      - pattern: $CUR.execute("..." + ...)
+      - pattern: $CUR.execute(f"...")
+    metadata: {cwe: "CWE-89", fix: "Use parameterized queries."}

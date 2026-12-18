@@ -6,7 +6,9 @@ import pytest
 from app.scanners.base import ScopeError, validate_scan_path
 from app.scanners.bandit import BanditAdapter
 from app.scanners.pip_audit import PipAuditAdapter
-from conftest import SAMPLE
+from conftest import REPO_ROOT, SAMPLE
+
+REPO_TOOLS = REPO_ROOT / ".tools" / "bin"
 
 
 def test_scope_rejects_outside_root():
@@ -60,7 +62,7 @@ def test_failed_scan_is_never_reported_as_clean(tmp_path, monkeypatch):
 
     from app.scanners import base
 
-    monkeypatch.setattr(base, "run_command", lambda cmd, cwd, timeout=None: subprocess.CompletedProcess(cmd, 2, "", "boom"))
+    monkeypatch.setattr(base, "run_command", lambda cmd, cwd, timeout=None, limit_address_space=True: subprocess.CompletedProcess(cmd, 2, "", "boom"))
     (tmp_path / "requirements.txt").write_text("x==1\n")
     res = PipAuditAdapter().run(tmp_path)
     assert res.status == "failed" and "boom" in res.error and res.findings == []
@@ -72,3 +74,52 @@ def test_pip_audit_real_execution_on_sample():
     if res.status != "success":
         pytest.skip(f"network unavailable for pip-audit: {res.error}")
     assert len(res.findings) > 0 and any(f.cve_id for f in res.findings)
+
+
+def test_semgrep_parser_strips_config_path_prefix_and_code():
+    from app.scanners.semgrep import SemgrepAdapter
+    raw = json.dumps({"results": [{"check_id": "home.x.rules.sentinelx.python.eval-usage", "path": "./a.py", "start": {"line": 3},
+                                   "extra": {"message": "m", "severity": "ERROR", "lines": "SECRET=1", "metadata": {"cwe": "CWE-95", "fix": "f"}}}]})
+    f = SemgrepAdapter().parse(raw, Path("."))[0]
+    assert f.rule_id == "sentinelx-eval-usage" and f.severity == "high" and "SECRET" not in json.dumps(f.evidence)
+
+
+def test_semgrep_real_execution_on_sample(monkeypatch):
+    """Integration: real Semgrep with the bundled offline ruleset; skipped when semgrep is not installed."""
+    import shutil
+
+    from app.config import settings
+    from app.scanners.semgrep import SemgrepAdapter
+    tools = REPO_TOOLS if (REPO_TOOLS / "semgrep").exists() else None
+    if tools:
+        monkeypatch.setattr(settings, "tools_path", str(tools))
+    elif not shutil.which("semgrep"):
+        pytest.skip("semgrep not installed")
+    res = SemgrepAdapter().run(validate_scan_path(SAMPLE))
+    assert res.status == "success", res.error
+    assert {"sentinelx-sql-string-format", "sentinelx-eval-usage"} <= {f.rule_id for f in res.findings}
+
+
+def test_gitleaks_parser_never_keeps_secret_material():
+    from app.scanners.gitleaks import GitleaksAdapter
+    raw = json.dumps([{"RuleID": "github-pat", "Description": "GitHub PAT", "File": "./c.py", "StartLine": 2,
+                       "Secret": "ghp_REALLOOKINGSECRET", "Match": "TOKEN = ghp_REALLOOKINGSECRET", "Entropy": 4.9}])
+    f = GitleaksAdapter().parse(raw, Path("."))[0]
+    assert "REALLOOKING" not in json.dumps(f.__dict__) and f.category == "secret"
+    assert GitleaksAdapter().parse("", Path(".")) == [] and GitleaksAdapter().parse("null", Path(".")) == []
+
+
+def test_gitleaks_real_execution_on_sample(monkeypatch):
+    """Integration: real Gitleaks binary; verifies detection AND that the fake token never reaches stored output."""
+    import shutil
+
+    from app.config import settings
+    from app.scanners.gitleaks import GitleaksAdapter
+    if (REPO_TOOLS / "gitleaks").exists():
+        monkeypatch.setattr(settings, "tools_path", str(REPO_TOOLS))
+    elif not shutil.which("gitleaks"):
+        pytest.skip("gitleaks not installed")
+    res = GitleaksAdapter().run(validate_scan_path(SAMPLE))
+    assert res.status == "success", res.error
+    assert res.findings, "expected the demo token to be detected"
+    assert "x7Kq2LmN9vB4" not in json.dumps([f.__dict__ for f in res.findings])

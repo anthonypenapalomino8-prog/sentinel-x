@@ -67,30 +67,46 @@ def validate_scan_path(path: str) -> Path:
     return target
 
 
-def _limits() -> None:
+def _make_limits(limit_address_space: bool = True):
+    def _apply() -> None:
+        _limits(limit_address_space)
+    return _apply
+
+
+def _limits(limit_address_space: bool = True) -> None:
+    # Go binaries (e.g. gitleaks) reserve large virtual ranges and crash under RLIMIT_AS; they rely on cgroup limits instead.
     mem = settings.scan_memory_mb * 1024 * 1024
-    resource.setrlimit(resource.RLIMIT_AS, (mem * 4, mem * 4))
+    if limit_address_space:
+        resource.setrlimit(resource.RLIMIT_AS, (mem * 4, mem * 4))
     resource.setrlimit(resource.RLIMIT_CPU, (settings.scanner_timeout_seconds * 2,) * 2)
     resource.setrlimit(resource.RLIMIT_NOFILE, (512, 512))
     os.setsid()
 
 
-def run_command(cmd: list[str], cwd: Path, timeout: int | None = None) -> subprocess.CompletedProcess:
+def scanner_env() -> dict[str, str]:
+    path = os.environ.get("PATH", "")
+    if settings.tools_path:
+        path = f"{settings.tools_path}:{path}"
+    return {"PATH": path, "HOME": "/tmp", "LANG": "C.UTF-8"}
+
+
+def run_command(cmd: list[str], cwd: Path, timeout: int | None = None, limit_address_space: bool = True) -> subprocess.CompletedProcess:
     """No shell, scrubbed environment, timeout and rlimits. Scanned code is never imported or executed."""
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": "/tmp", "LANG": "C.UTF-8"}
+    env = scanner_env()
     # Only network/TLS plumbing is passed through; no application secrets reach scanner processes.
     for var in _ENV_PASSTHROUGH:
         if var in os.environ:
             env[var] = os.environ[var]
     return subprocess.run(
         cmd, cwd=cwd, env=env, capture_output=True, text=True,
-        timeout=timeout or settings.scanner_timeout_seconds, preexec_fn=_limits, shell=False,
+        timeout=timeout or settings.scanner_timeout_seconds, preexec_fn=_make_limits(limit_address_space), shell=False,
     )
 
 
 class ScannerAdapter(ABC):
     name: str
     category: str
+    limit_address_space: bool = True
     ok_returncodes: tuple[int, ...] = (0,)  # exit codes that mean "scan completed" (some tools exit 1 when findings exist)
 
     @abstractmethod
@@ -102,10 +118,15 @@ class ScannerAdapter(ABC):
     def applicable(self, target: Path) -> bool:
         return True
 
+    _version_cache: str | None = None
+
     def version(self) -> str | None:
+        if self._version_cache:
+            return self._version_cache
         try:
-            out = subprocess.run([self.name, "--version"], capture_output=True, text=True, timeout=20)
-            return (out.stdout or out.stderr).strip().splitlines()[0]
+            out = subprocess.run([self.name, "--version"], capture_output=True, text=True, timeout=90, env={**scanner_env(), **{k: v for k, v in os.environ.items() if k in _ENV_PASSTHROUGH}})
+            self._version_cache = (out.stdout or out.stderr).strip().splitlines()[-1]
+            return self._version_cache
         except Exception:
             return None
 
@@ -115,7 +136,7 @@ class ScannerAdapter(ABC):
         if not self.applicable(target):
             return ScanResult(self.name, ver, "success", 0, [], "not applicable to this target")
         try:
-            proc = run_command(self.command(target), target)
+            proc = run_command(self.command(target), target, limit_address_space=self.limit_address_space)
             if proc.returncode not in self.ok_returncodes:
                 # Never report a failed scan as "clean": that would be a silent false negative.
                 raise RuntimeError(f"exit code {proc.returncode}: {proc.stderr.strip()[-300:]}")

@@ -1,13 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from ..deps import OrgContext, audit, org_access
-from ..models import Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
-from ..schemas import SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
+from ..models import AiInvestigation, Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
+from ..schemas import AskIn, SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
 from ..scanners.base import ScopeError
 from ..scanners.base import validate_scan_path
+from ..services import analyst as analyst_svc
 from ..services import intel as intel_svc
+from ..services import posture as posture_svc
+from ..services import reports as reports_svc
 from ..services import remediation as rem
 from ..services import sbom as sbom_svc
 from ..services.prioritization import build_priority_queue
@@ -68,6 +71,7 @@ def start_scan(asset_id: int, body: ScanIn, ctx: OrgContext = Depends(org_access
         raise HTTPException(403, str(e))
     except ValueError as e:
         raise HTTPException(422, str(e))
+    posture_svc.take_snapshot(ctx.db, ctx.org_id)
     audit(ctx.db, ctx.org_id, ctx.user.id, "scan.run", asset.name, scanners=[e.scanner for e in execs])
     return [{"scanner": e.scanner, "version": e.scanner_version, "status": e.status, "duration_ms": e.duration_ms, "error": e.error, "summary": e.summary} for e in execs]
 
@@ -119,6 +123,7 @@ def set_status(finding_id: int, body: StatusChangeIn, ctx: OrgContext = Depends(
         rem.change_status(ctx.db, f, body.status, ctx.user.id, ctx.role, body.comment)
     except rem.RemediationError as e:
         raise HTTPException(e.status_code, str(e))
+    posture_svc.take_snapshot(ctx.db, ctx.org_id)
     audit(ctx.db, ctx.org_id, ctx.user.id, "finding.status", f"finding:{f.id}", to=body.status)
     return f
 
@@ -219,3 +224,33 @@ def latest_sbom(asset_id: int, ctx: OrgContext = Depends(org_access("viewer"))):
     if not rec:
         raise HTTPException(404, "No SBOM generated for this asset")
     return rec.document
+
+
+@router.get("/dashboard")
+def dashboard(ctx: OrgContext = Depends(org_access("viewer"))):
+    return posture_svc.dashboard(ctx.db, ctx.org_id)
+
+
+@router.get("/reports/findings.csv")
+def report_csv(ctx: OrgContext = Depends(org_access("viewer"))):
+    audit(ctx.db, ctx.org_id, ctx.user.id, "report.csv")
+    body = reports_svc.findings_csv(build_priority_queue(ctx.db, ctx.org_id))
+    return Response(body, media_type="text/csv", headers={"Content-Disposition": "attachment; filename=sentinelx-findings.csv"})
+
+
+@router.get("/reports/executive.pdf")
+def report_pdf(ctx: OrgContext = Depends(org_access("viewer"))):
+    from ..models import Organization
+    org = ctx.db.get(Organization, ctx.org_id)
+    audit(ctx.db, ctx.org_id, ctx.user.id, "report.pdf")
+    pdf = reports_svc.executive_pdf(org.name, posture_svc.dashboard(ctx.db, ctx.org_id))
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": "attachment; filename=sentinelx-executive.pdf"})
+
+
+@router.post("/ai/ask")
+def ai_ask(body: AskIn, ctx: OrgContext = Depends(org_access("analyst"))):
+    resp = analyst_svc.ask(ctx.db, ctx.org_id, body.question)
+    ctx.db.add(AiInvestigation(organization_id=ctx.org_id, user_id=ctx.user.id, question=body.question, intent=resp["intent"], provider=resp["provider"], response=resp))
+    ctx.db.commit()
+    audit(ctx.db, ctx.org_id, ctx.user.id, "ai.ask", None, intent=resp["intent"], provider=resp["provider"])
+    return resp
