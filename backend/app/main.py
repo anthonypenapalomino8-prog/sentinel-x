@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from .api import auth, orgs
+from .config import settings
 from .db import Base, SessionLocal, engine
 
 @asynccontextmanager
@@ -14,6 +16,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="SENTINEL X", version="0.1.0", lifespan=lifespan,
               description="Cybersecurity intelligence & vulnerability management platform")
+app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(',') if o.strip()],
+                   allow_methods=['GET', 'POST', 'PATCH'], allow_headers=['Authorization', 'Content-Type'])
 app.include_router(auth.router)
 app.include_router(orgs.router)
 

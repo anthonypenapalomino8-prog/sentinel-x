@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     scan_root: str = "/tmp/sentinelx-workspaces"  # scans are only allowed beneath this directory
     scan_memory_mb: int = 1024
+    cors_origins: str = "http://localhost:3000"  # comma-separated
     ai_provider: str = "demo"  # demo | anthropic (anthropic is implemented but NOT verified)
     ai_api_key: str | None = None
     ai_model: str = "claude-sonnet-4-6"

@@ -77,3 +77,23 @@ def test_rescan_verifies_real_fix(setup, tmp_path, monkeypatch):
     r = c.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": str(work), "scanners": ["bandit"]}, headers=h).json()
     assert r[0]["summary"]["fix_verified"] >= 1
     assert c.get(f"/orgs/{org}/findings/{target['id']}", headers=h).json()["finding"]["verified_at"] is not None
+
+
+def test_duplicate_findings_within_one_scan_are_deduplicated(client, monkeypatch):
+    """Regression: real pip-audit output contained the same finding twice, violating the unique constraint."""
+    from app.scanners import registry
+    from app.scanners.base import NormalizedFinding, ScanResult, ScannerAdapter
+
+    class Dup(ScannerAdapter):
+        name, category = "dup", "sca"
+        def command(self, t): return []
+        def parse(self, s, t): return []
+        def run(self, target):
+            f = NormalizedFinding(scanner="dup", category="sca", rule_id="X-1", title="t", severity="low", package="p", package_version="1")
+            return ScanResult("dup", "1", "success", 1, [f, f])
+
+    monkeypatch.setitem(registry.ADAPTERS, "dup", Dup())
+    org, h = make_org(client, "a@acme.io", "Acme")
+    a = client.post(f"/orgs/{org}/assets", json={"name": "r", "kind": "repository"}, headers=h).json()
+    r = client.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": SAMPLE, "scanners": ["dup"]}, headers=h)
+    assert r.status_code == 201 and len(client.get(f"/orgs/{org}/findings", headers=h).json()) == 1

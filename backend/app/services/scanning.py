@@ -25,6 +25,8 @@ def run_scan(db: Session, org_id: int, asset: Asset, path: str, scanner_names: l
         summary = {"new": 0, "still_present": 0, "reopened": 0, "fix_verified": 0}
         seen_fps = set()
         for nf in res.findings:
+            if nf.fingerprint in seen_fps:  # scanners can report the same issue twice in one run
+                continue
             seen_fps.add(nf.fingerprint)
             existing = db.scalar(select(Finding).where(Finding.organization_id == org_id, Finding.asset_id == asset.id,
                                                       Finding.fingerprint == nf.fingerprint))
