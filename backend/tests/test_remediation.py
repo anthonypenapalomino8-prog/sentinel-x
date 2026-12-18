@@ -1,0 +1,79 @@
+import pytest
+
+from conftest import SAMPLE, make_org
+
+
+@pytest.fixture
+def setup(client):
+    org, h = make_org(client, "a@acme.io", "Acme")
+    a = client.post(f"/orgs/{org}/assets", json={"name": "api", "kind": "application"}, headers=h).json()
+    client.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": SAMPLE, "scanners": ["bandit"]}, headers=h)
+    fid = client.get(f"/orgs/{org}/findings", headers=h).json()[0]["id"]
+    return client, org, h, a, fid
+
+
+def test_valid_lifecycle_and_history(setup):
+    c, org, h, a, fid = setup
+    for st in ("acknowledged", "in_progress", "remediated"):
+        assert c.patch(f"/orgs/{org}/findings/{fid}/status", json={"status": st}, headers=h).status_code == 200
+    detail = c.get(f"/orgs/{org}/findings/{fid}", headers=h).json()
+    assert [e["to"] for e in detail["history"]] == ["acknowledged", "in_progress", "remediated"]
+
+
+def test_invalid_transition_rejected(setup):
+    c, org, h, a, fid = setup
+    r = c.patch(f"/orgs/{org}/findings/{fid}/status", json={"status": "reopened"}, headers=h)
+    assert r.status_code == 422
+
+
+def test_accept_risk_needs_justification_and_admin(setup):
+    c, org, h, a, fid = setup
+    assert c.patch(f"/orgs/{org}/findings/{fid}/status", json={"status": "accepted_risk"}, headers=h).status_code == 422
+    ok = c.patch(f"/orgs/{org}/findings/{fid}/status", json={"status": "accepted_risk", "comment": "Compensating control in WAF, reviewed Q4"}, headers=h)
+    assert ok.status_code == 200
+    q = c.get(f"/orgs/{org}/risk/priorities", headers=h).json()
+    assert fid not in [x["finding_id"] for x in q]  # suppressed findings leave the queue
+
+
+def test_assignee_must_be_org_member(setup):
+    c, org, h, a, fid = setup
+    _, _ = make_org(c, "b@beta.io", "Beta")
+    r = c.patch(f"/orgs/{org}/findings/{fid}/assignment", json={"assignee_id": 2}, headers=h)
+    assert r.status_code == 422
+    me = c.patch(f"/orgs/{org}/findings/{fid}/assignment", json={"assignee_id": 1, "due_date": "2020-01-01T00:00:00Z"}, headers=h)
+    assert me.status_code == 200
+    assert c.get(f"/orgs/{org}/findings/{fid}", headers=h).json()["overdue"] is True
+
+
+def test_cross_org_finding_access_denied(setup):
+    c, org, h, a, fid = setup
+    org_b, h_b = make_org(c, "b@beta.io", "Beta")
+    assert c.get(f"/orgs/{org_b}/findings/{fid}", headers=h_b).status_code == 404
+    assert c.patch(f"/orgs/{org_b}/findings/{fid}/status", json={"status": "acknowledged"}, headers=h_b).status_code == 404
+
+
+def test_rescan_reopens_unfixed_remediation(setup):
+    c, org, h, a, fid = setup
+    c.patch(f"/orgs/{org}/findings/{fid}/status", json={"status": "remediated"}, headers=h)
+    r = c.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": SAMPLE, "scanners": ["bandit"]}, headers=h).json()
+    assert r[0]["summary"]["reopened"] == 1
+    assert c.get(f"/orgs/{org}/findings/{fid}", headers=h).json()["finding"]["status"] == "reopened"
+
+
+def test_rescan_verifies_real_fix(setup, tmp_path, monkeypatch):
+    """Fix the code, rescan, and confirm the finding is marked verified."""
+    import shutil
+
+    from app.config import settings
+    c, org, h, a, fid = setup
+    work = tmp_path / "ws"
+    shutil.copytree(SAMPLE, work)
+    monkeypatch.setattr(settings, "scan_root", str(tmp_path))
+    c.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": str(work), "scanners": ["bandit"]}, headers=h)  # same fingerprints (relative paths)
+    target = next(f for f in c.get(f"/orgs/{org}/findings", headers=h).json() if f["rule_id"] == "B324")
+    c.patch(f"/orgs/{org}/findings/{target['id']}/status", json={"status": "remediated"}, headers=h)
+    code = (work / "app.py").read_text().replace("hashlib.md5(data)", "hashlib.sha256(data)")
+    (work / "app.py").write_text(code)
+    r = c.post(f"/orgs/{org}/assets/{a['id']}/scans", json={"path": str(work), "scanners": ["bandit"]}, headers=h).json()
+    assert r[0]["summary"]["fix_verified"] >= 1
+    assert c.get(f"/orgs/{org}/findings/{target['id']}", headers=h).json()["finding"]["verified_at"] is not None

@@ -70,6 +70,7 @@ class ScannerExecution(Base):
     status: Mapped[str] = mapped_column(String(20))  # success|failed|timeout
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)  # before/after comparison counts
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     findings = relationship("Finding", back_populates="execution")
 
@@ -100,6 +101,9 @@ class Finding(Base):
     remediation: Mapped[str | None] = mapped_column(Text)
     evidence: Mapped[dict] = mapped_column(JSON, default=dict)  # redacted raw evidence
     status: Mapped[str] = mapped_column(String(20), default="open")
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # set when a rescan confirms the fix
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     execution = relationship("ScannerExecution", back_populates="findings")
@@ -116,7 +120,33 @@ class CveIntel(Base):
     in_kev: Mapped[bool | None] = mapped_column()
     kev_source: Mapped[str | None] = mapped_column(String(30))
     description: Mapped[str | None] = mapped_column(Text)
+    field_timestamps: Mapped[dict] = mapped_column(JSON, default=dict)  # {field: {"source": ..., "at": iso}}
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FindingEvent(Base):
+    """Immutable remediation history: comments, status changes, assignments."""
+    __tablename__ = "finding_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    finding_id: Mapped[int] = mapped_column(ForeignKey("findings.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(20))  # comment | status_change | assignment | rescan
+    from_status: Mapped[str | None] = mapped_column(String(20))
+    to_status: Mapped[str | None] = mapped_column(String(20))
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SbomDocument(Base):
+    __tablename__ = "sbom_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    spec: Mapped[str] = mapped_column(String(30), default="CycloneDX-1.5")
+    component_count: Mapped[int] = mapped_column(Integer, default=0)
+    document: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class RemediationTask(Base):

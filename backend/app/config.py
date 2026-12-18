@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     environment: str = "development"
     scan_root: str = "/tmp/sentinelx-workspaces"  # scans are only allowed beneath this directory
     scan_memory_mb: int = 1024
+    nvd_url: str = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+    nvd_api_key: str | None = None
+    epss_url: str = "https://api.first.org/data/v1/epss"
+    kev_url: str = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    intel_timeout_seconds: int = 20
+    nvd_delay_seconds: float = 6.5  # public NVD limit is 5 requests / 30s without an API key
 
 
 settings = Settings()

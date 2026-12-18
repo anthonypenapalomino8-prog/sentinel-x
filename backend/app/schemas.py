@@ -75,4 +75,25 @@ class FindingOut(BaseModel):
     remediation: str | None
     evidence: dict
     status: str
+    assignee_id: int | None = None
+    due_date: datetime | None = None
+    verified_at: datetime | None = None
     model_config = {"from_attributes": True}
+
+
+class StatusChangeIn(BaseModel):
+    status: Literal["open", "acknowledged", "in_progress", "remediated", "accepted_risk", "false_positive", "reopened"]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class AssignIn(BaseModel):
+    assignee_id: int | None = None
+    due_date: datetime | None = None
+
+
+class CommentIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class SbomIn(BaseModel):
+    path: str = Field(max_length=1000)
