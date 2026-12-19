@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from sqlalchemy import select  # noqa: E402
 
 from app.db import Base, SessionLocal, engine  # noqa: E402
-from app.models import Asset, AssetRelationship, Membership, Organization, User  # noqa: E402
+from app.models import Asset, AssetRelationship, Membership, Organization, Project, User  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services import intel as intel_svc  # noqa: E402
 from app.services import posture, sbom as sbom_svc  # noqa: E402
@@ -43,6 +43,11 @@ def main() -> None:
         infra = mk(name="platform-infra", kind="repository", criticality="high", owner="platform-team")
         db.add_all([shop, pay, tools, web, infra])
         db.flush()
+        store, plat = Project(organization_id=org.id, name="Storefront", description="Customer-facing shop"), Project(organization_id=org.id, name="Platform", description="Shared infrastructure and internal tools")
+        db.add_all([store, plat])
+        db.flush()
+        for a, pr in ((shop, store), (web, store), (pay, plat), (infra, plat), (tools, plat)):
+            a.project_id = pr.id
         db.add_all([AssetRelationship(organization_id=org.id, source_id=shop.id, target_id=pay.id, relation="supports"),
                     AssetRelationship(organization_id=org.id, source_id=web.id, target_id=pay.id, relation="supports"),
                     AssetRelationship(organization_id=org.id, source_id=infra.id, target_id=pay.id, relation="deployed_in")])
@@ -53,6 +58,8 @@ def main() -> None:
                 print(f"  {asset.name:<16} {ex.scanner:<10} {ex.status:<8} {ex.duration_ms:>6} ms  {ex.error or ''}")
         for ex in run_scan(db, org.id, infra, str(ROOT / "samples" / "vulnerable-infra"), ["checkov", "trivy"]):
             print(f"  {infra.name:<16} {ex.scanner:<10} {ex.status:<8} {ex.duration_ms:>6} ms  {ex.error or ''}")
+        for ex in run_scan(db, org.id, web, str(ROOT / "samples" / "vulnerable-node"), ["npm-audit", "semgrep"]):
+            print(f"  {web.name:<16} {ex.scanner:<10} {ex.status:<8} {ex.duration_ms:>6} ms  {(ex.error or '')[:80]}")
         for asset, path in ((shop, py), (web, ROOT / "samples" / "vulnerable-node")):
             comps, unpinned = sbom_svc.collect_components(path)
             print(f"  SBOM inputs for {asset.name}: {len(comps)} components")

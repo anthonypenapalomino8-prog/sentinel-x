@@ -20,7 +20,7 @@ def build_priority_queue(db: Session, org_id: int) -> list[dict]:
         info = intel.get(f.cve_id) if f.cve_id else None
         res = score_finding(RiskInput(
             severity=f.severity, confidence=f.confidence, category=f.category,
-            cvss=info.cvss_score if info else None, epss=info.epss_score if info else None,
+            cvss=(info.cvss_score if info and info.cvss_score is not None else f.evidence.get("cvss")), epss=info.epss_score if info else None,
             in_kev=info.in_kev if info else None, asset_criticality=eff_crit,
             internet_exposed=asset.internet_exposed, fix_available=bool(f.fixed_version)))
         out.append({
@@ -28,7 +28,7 @@ def build_priority_queue(db: Session, org_id: int) -> list[dict]:
             "score": res.score, "risk_category": res.category, "evidence_class": res.evidence_class,
             "effective_criticality": eff_crit, "criticality_path": [assets[i].name for i in path],
             "reasons": res.reasons, "notice": res.custom_score_notice,
-            "intel_sources": {"cvss": info.cvss_source, "epss": info.epss_source, "kev": info.kev_source} if info else None,
+            "intel_sources": ({"cvss": info.cvss_source, "epss": info.epss_source, "kev": info.kev_source} if info else ({"cvss": f.evidence.get("cvss_source"), "epss": None, "kev": None} if f.evidence.get("cvss") else None)),
         })
     out.sort(key=lambda r: (-r["score"], r["finding_id"]))
     for rank, r in enumerate(out, 1):

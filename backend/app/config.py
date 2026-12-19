@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     environment: str = "development"
     scan_root: str = "/tmp/sentinelx-workspaces"  # scans are only allowed beneath this directory
     scan_memory_mb: int = 1024
+    max_attachment_bytes: int = 2 * 1024 * 1024
+    max_attachments_per_finding: int = 10
     surface_min_interval_seconds: int = 60  # per-scope rate limit for external assessments
     scan_workers: int = 2
     max_queued_jobs_per_org: int = 20

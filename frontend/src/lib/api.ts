@@ -15,7 +15,7 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   const t = token.get();
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(init.headers ?? {}) },
+    headers: { ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }), ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(init.headers ?? {}) },
   });
   if (!res.ok) {
     if (res.status === 401 && t && typeof window !== "undefined" && !path.startsWith("/auth/login") && !path.startsWith("/auth/change-password")) {
@@ -46,4 +46,15 @@ export async function download(path: string, filename: string): Promise<void> {
 export async function logoutEverywhere(): Promise<void> {
   await request("/auth/logout-all", { method: "POST" });
   token.clear();
+}
+
+export async function apiPaged<T = any>(path: string): Promise<{ items: T[]; total: number }> {
+  const res = await request(path);
+  return { items: await res.json(), total: Number(res.headers.get("X-Total-Count") ?? 0) };
+}
+
+export async function upload<T = any>(path: string, file: File): Promise<T> {
+  const body = new FormData();
+  body.append("file", file);
+  return (await request(path, { method: "POST", body })).json();
 }

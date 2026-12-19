@@ -4,26 +4,9 @@ import { useMemo, useState } from "react";
 import ReactFlow, { Background, Controls, MarkerType, type Edge, type Node } from "reactflow";
 import { Empty, Err, Page } from "@/components/ui";
 import { useOrgData } from "@/lib/hooks";
+import { layout } from "@/lib/layout";
 
 const COLOR: Record<string, string> = { critical: "#F0506E", high: "#F5A524", medium: "#8E7CF8", low: "#37D0E6" };
-
-function layout(nodes: any[], edges: any[]) {
-  // Layered layout: rank = longest path from a node with no incoming edge, so risk visibly flows left to right.
-  const rank: Record<number, number> = {};
-  const incoming: Record<number, number[]> = {};
-  nodes.forEach((n) => (incoming[n.id] = []));
-  edges.forEach((e) => incoming[e.target]?.push(e.source));
-  const visit = (id: number, seen: Set<number>): number => {
-    if (rank[id] !== undefined) return rank[id];
-    if (seen.has(id)) return 0;
-    seen.add(id);
-    rank[id] = incoming[id].length ? 1 + Math.max(...incoming[id].map((s) => visit(s, seen))) : 0;
-    return rank[id];
-  };
-  nodes.forEach((n) => visit(n.id, new Set()));
-  const rows: Record<number, number> = {};
-  return nodes.map((n) => { const r = rank[n.id] ?? 0; rows[r] = (rows[r] ?? -1) + 1; return { id: n.id, x: r * 300, y: rows[r] * 120 }; });
-}
 
 export default function Graph() {
   const { data, error, loading } = useOrgData<any>("/graph");

@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
 from ..deps import OrgContext, audit, org_access
-from ..models import Membership, User, AuthorizedScope, SurfaceAssessment, ScanJob, AiInvestigation, Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
-from ..schemas import MemberIn, RoleIn, AssessIn, ScopeIn, AskIn, SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
+from ..models import FindingAttachment, Project, Membership, User, AuthorizedScope, SurfaceAssessment, ScanJob, AiInvestigation, Asset, AssetRelationship, AuditEvent, CveIntel, Finding, FindingEvent, SbomDocument, ScannerExecution
+from ..schemas import AssetProjectIn, ProjectIn, MemberIn, RoleIn, AssessIn, ScopeIn, AskIn, SbomIn, AssetIn, AssetOut, AssignIn, CommentIn, FindingOut, RelationshipIn, ScanIn, StatusChangeIn
 from ..scanners.base import ScopeError
 from ..scanners.base import validate_scan_path
 from ..services import analyst as analyst_svc
@@ -32,6 +32,8 @@ def _asset(ctx: OrgContext, asset_id: int) -> Asset:
 
 @router.post("/assets", response_model=AssetOut, status_code=201)
 def create_asset(body: AssetIn, ctx: OrgContext = Depends(org_access("analyst"))):
+    if body.project_id is not None:
+        _project(ctx, body.project_id)
     a = Asset(organization_id=ctx.org_id, **body.model_dump())
     ctx.db.add(a)
     try:
@@ -81,16 +83,30 @@ def start_scan(asset_id: int, body: ScanIn, ctx: OrgContext = Depends(org_access
 
 
 @router.get("/findings", response_model=list[FindingOut])
-def list_findings(severity: str | None = None, ctx: OrgContext = Depends(org_access("viewer"))):
-    q = select(Finding).where(Finding.organization_id == ctx.org_id).order_by(Finding.id)
+def list_findings(response: Response, severity: str | None = None, status: str | None = None, category: str | None = None, asset_id: int | None = None,
+                  q: str | None = Query(default=None, max_length=100), limit: int = Query(default=200, ge=1, le=1000), offset: int = Query(default=0, ge=0),
+                  ctx: OrgContext = Depends(org_access("viewer"))):
+    """Filterable, paginated. The total number of matches is returned in the X-Total-Count header."""
+    cond = [Finding.organization_id == ctx.org_id]
     if severity:
-        q = q.where(Finding.severity == severity)
-    return ctx.db.scalars(q).all()
+        cond.append(Finding.severity == severity)
+    if status:
+        cond.append(Finding.status == status)
+    if category:
+        cond.append(Finding.category.in_(category.split(",")))
+    if asset_id:
+        cond.append(Finding.asset_id == asset_id)
+    if q:
+        like = f"%{q.replace('%', '').replace('_', '')}%"
+        cond.append(Finding.title.ilike(like) | Finding.file_path.ilike(like) | Finding.package.ilike(like))
+    response.headers["X-Total-Count"] = str(ctx.db.scalar(select(func.count()).select_from(Finding).where(*cond)))
+    response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
+    return ctx.db.scalars(select(Finding).where(*cond).order_by(Finding.id).limit(limit).offset(offset)).all()
 
 
 @router.get("/risk/priorities")
-def priorities(ctx: OrgContext = Depends(org_access("viewer"))):
-    return build_priority_queue(ctx.db, ctx.org_id)
+def priorities(limit: int = Query(default=200, ge=1, le=1000), ctx: OrgContext = Depends(org_access("viewer"))):
+    return build_priority_queue(ctx.db, ctx.org_id)[:limit]
 
 
 @router.get("/scanner-executions")
@@ -168,11 +184,12 @@ def refresh_intel(ctx: OrgContext = Depends(org_access("admin"))):
 
 @router.get("/vulnerabilities")
 def list_vulnerabilities(q: str | None = None, ctx: OrgContext = Depends(org_access("viewer"))):
-    rows = ctx.db.scalars(select(Finding).where(Finding.organization_id == ctx.org_id, Finding.cve_id.is_not(None))).all()
-    intel = {i.cve_id: i for i in ctx.db.scalars(select(CveIntel).where(CveIntel.cve_id.in_({f.cve_id for f in rows})))}
+    rows = ctx.db.scalars(select(Finding).where(Finding.organization_id == ctx.org_id, Finding.category == "sca")).all()
+    intel = {i.cve_id: i for i in ctx.db.scalars(select(CveIntel).where(CveIntel.cve_id.in_({f.cve_id for f in rows if f.cve_id})))}
     grouped: dict[str, dict] = {}
     for f in rows:
-        g = grouped.setdefault(f.cve_id, {"cve_id": f.cve_id, "finding_ids": [], "packages": set(), "fixed_versions": set()})
+        key = f.cve_id or f.rule_id  # npm advisories have GHSA ids and no CVE
+        g = grouped.setdefault(key, {"cve_id": key, "finding_ids": [], "packages": set(), "fixed_versions": set()})
         g["finding_ids"].append(f.id)
         g["packages"].add(f"{f.package} {f.package_version}")
         if f.fixed_version:
@@ -189,9 +206,9 @@ def list_vulnerabilities(q: str | None = None, ctx: OrgContext = Depends(org_acc
 @router.get("/vulnerabilities/{cve_id}")
 def vulnerability_detail(cve_id: str, ctx: OrgContext = Depends(org_access("viewer"))):
     cve_id = cve_id.upper()
-    fs = ctx.db.scalars(select(Finding).where(Finding.organization_id == ctx.org_id, Finding.cve_id == cve_id)).all()
+    fs = ctx.db.scalars(select(Finding).where(Finding.organization_id == ctx.org_id, Finding.category == "sca", (Finding.cve_id == cve_id) | (func.upper(Finding.rule_id) == cve_id))).all()
     if not fs:
-        raise HTTPException(404, "CVE not present in this organization's findings")
+        raise HTTPException(404, "Vulnerability not present in this organization's findings")
     assets = {a.id: a.name for a in ctx.db.scalars(select(Asset).where(Asset.organization_id == ctx.org_id))}
     return {"cve_id": cve_id, "intel": _intel_view(ctx.db.get(CveIntel, cve_id)),
             "affected": [{"finding_id": f.id, "asset": assets.get(f.asset_id), "package": f.package, "version": f.package_version,
@@ -489,3 +506,116 @@ def operations(ctx: OrgContext = Depends(org_access("viewer"))):
         jobs[j.status] = jobs.get(j.status, 0) + 1
     failures = [{"scanner": e.scanner, "at": e.started_at, "error": (e.error or "")[:200]} for e in sorted(execs, key=lambda x: x.id, reverse=True) if e.status in ("failed", "timeout")][:10]
     return {"scanners": sorted(scanners, key=lambda x: x["scanner"]), "jobs": jobs, "recent_failures": failures}
+
+
+# ---------------------------------------------------------------- projects
+def _project(ctx: OrgContext, project_id: int) -> Project:
+    p = ctx.db.get(Project, project_id)
+    if not p or p.organization_id != ctx.org_id:
+        raise HTTPException(404, "Project not found")
+    return p
+
+
+@router.post("/projects", status_code=201)
+def create_project(body: ProjectIn, ctx: OrgContext = Depends(org_access("analyst"))):
+    p = Project(organization_id=ctx.org_id, name=body.name.strip(), description=body.description)
+    ctx.db.add(p)
+    try:
+        ctx.db.commit()
+    except IntegrityError:
+        ctx.db.rollback()
+        raise HTTPException(409, "A project with this name already exists")
+    audit(ctx.db, ctx.org_id, ctx.user.id, "project.create", p.name)
+    return {"id": p.id, "name": p.name, "description": p.description}
+
+
+@router.get("/projects")
+def list_projects(ctx: OrgContext = Depends(org_access("viewer"))):
+    """Projects with their asset count, open findings and highest estimated score; unassigned assets are reported separately."""
+    queue = build_priority_queue(ctx.db, ctx.org_id)
+    assets = ctx.db.scalars(select(Asset).where(Asset.organization_id == ctx.org_id)).all()
+    by_name = {a.name: a for a in assets}
+
+    def summarize(items: list[Asset]) -> dict:
+        names = {a.name for a in items}
+        mine = [q for q in queue if q["asset"] in names]
+        return {"assets": [{"id": a.id, "name": a.name, "kind": a.kind, "criticality": a.criticality} for a in items], "open_findings": len(mine),
+                "top_score": mine[0]["score"] if mine else None, "top_category": mine[0]["risk_category"] if mine else None}
+    out = [{"id": p.id, "name": p.name, "description": p.description, **summarize([a for a in assets if a.project_id == p.id])}
+           for p in ctx.db.scalars(select(Project).where(Project.organization_id == ctx.org_id).order_by(Project.name))]
+    return {"projects": out, "unassigned": summarize([a for a in assets if a.project_id is None])}
+
+
+@router.patch("/assets/{asset_id}/project")
+def assign_project(asset_id: int, body: AssetProjectIn, ctx: OrgContext = Depends(org_access("analyst"))):
+    asset = _asset(ctx, asset_id)
+    if body.project_id is not None:
+        _project(ctx, body.project_id)
+    asset.project_id = body.project_id
+    ctx.db.commit()
+    audit(ctx.db, ctx.org_id, ctx.user.id, "asset.project", asset.name, project_id=body.project_id)
+    return {"asset_id": asset.id, "project_id": asset.project_id}
+
+
+# ------------------------------------------------------------- attachments
+import hashlib  # noqa: E402
+import re as _re  # noqa: E402
+
+_SIGNATURES = [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"%PDF-", "application/pdf")]
+
+
+def detect_content_type(data: bytes) -> str | None:
+    """Allowlist: PNG, JPEG, PDF and plain UTF-8 text. Anything else (HTML, SVG, executables, archives) is refused."""
+    for sig, ctype in _SIGNATURES:
+        if data.startswith(sig):
+            return ctype
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return "text/plain" if "\x00" not in text and not text.lstrip().lower().startswith(("<!doctype", "<html", "<svg", "<script", "<?xml")) else None
+
+
+def safe_filename(name: str | None) -> str:
+    base = (name or "evidence").replace("\\", "/").rsplit("/", 1)[-1]
+    return _re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(". ")[:100] or "evidence"
+
+
+@router.post("/findings/{finding_id}/attachments", status_code=201)
+async def upload_attachment(finding_id: int, file: UploadFile = File(...), ctx: OrgContext = Depends(org_access("analyst"))):
+    f = _finding(ctx, finding_id)
+    data = await file.read(settings.max_attachment_bytes + 1)
+    if len(data) > settings.max_attachment_bytes:
+        raise HTTPException(413, f"File exceeds the {settings.max_attachment_bytes // 1024 // 1024} MB limit")
+    if not data:
+        raise HTTPException(422, "Empty file")
+    ctype = detect_content_type(data)
+    if not ctype:
+        raise HTTPException(415, "Unsupported file type. Allowed: PNG, JPEG, PDF and plain text")
+    existing = ctx.db.scalar(select(func.count()).select_from(FindingAttachment).where(FindingAttachment.finding_id == f.id))
+    if existing >= settings.max_attachments_per_finding:
+        raise HTTPException(422, "Attachment limit reached for this finding")
+    att = FindingAttachment(organization_id=ctx.org_id, finding_id=f.id, user_id=ctx.user.id, filename=safe_filename(file.filename), content_type=ctype,
+                            size=len(data), sha256=hashlib.sha256(data).hexdigest(), data=data)
+    ctx.db.add(att)
+    ctx.db.add(FindingEvent(organization_id=ctx.org_id, finding_id=f.id, user_id=ctx.user.id, kind="attachment", comment=f"Attached {att.filename} ({ctype}, sha256 {att.sha256[:12]})"))
+    ctx.db.commit()
+    audit(ctx.db, ctx.org_id, ctx.user.id, "attachment.upload", f"finding:{f.id}", filename=att.filename, size=att.size)
+    return {"id": att.id, "filename": att.filename, "content_type": ctype, "size": att.size, "sha256": att.sha256}
+
+
+@router.get("/findings/{finding_id}/attachments")
+def list_attachments(finding_id: int, ctx: OrgContext = Depends(org_access("viewer"))):
+    f = _finding(ctx, finding_id)
+    rows = ctx.db.scalars(select(FindingAttachment).where(FindingAttachment.finding_id == f.id).order_by(FindingAttachment.id)).all()
+    return [{"id": a.id, "filename": a.filename, "content_type": a.content_type, "size": a.size, "sha256": a.sha256, "user_id": a.user_id, "created_at": a.created_at} for a in rows]
+
+
+@router.get("/findings/{finding_id}/attachments/{attachment_id}")
+def download_attachment(finding_id: int, attachment_id: int, ctx: OrgContext = Depends(org_access("viewer"))):
+    f = _finding(ctx, finding_id)
+    a = ctx.db.get(FindingAttachment, attachment_id)
+    if not a or a.finding_id != f.id or a.organization_id != ctx.org_id:
+        raise HTTPException(404, "Attachment not found")
+    return Response(a.data, media_type=a.content_type, headers={"Content-Disposition": f'attachment; filename="{a.filename}"', "X-Content-Type-Options": "nosniff",
+                                                               "Content-Security-Policy": "default-src 'none'; sandbox"})

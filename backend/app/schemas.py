@@ -24,6 +24,7 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: str
     password: str
+    otp: str | None = Field(default=None, max_length=32)  # TOTP code or a one-time recovery code
 
 
 class TokenOut(BaseModel):
@@ -38,6 +39,7 @@ class AssetIn(BaseModel):
     environment: Literal["production", "staging", "development"] = "production"
     internet_exposed: bool = False
     owner: str | None = Field(default=None, max_length=255)
+    project_id: int | None = None
 
 
 class AssetOut(AssetIn):
@@ -133,3 +135,21 @@ class RoleIn(BaseModel):
 class ChangePasswordIn(BaseModel):
     current_password: str = Field(max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class AssetProjectIn(BaseModel):
+    project_id: int | None = None
+
+
+class MfaCodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=32)
+
+
+class MfaDisableIn(BaseModel):
+    password: str = Field(max_length=128)
+    code: str = Field(min_length=6, max_length=32)

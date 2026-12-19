@@ -1,0 +1,4 @@
+# 0004. External assessment requires a recorded authorization scope
+**Context.** Probing hosts without permission is illegal in many jurisdictions and the product is defensive.
+**Decision.** Only domains with an admin-registered scope can be assessed. Registration records the attestation text, the confirming user and a timestamp, and is audited. Checks are limited to DNS, TCP connect on a closed 11-port allowlist and a TLS handshake. Targets resolving to private, loopback, link-local or reserved addresses are refused unless the scope explicitly allows them; the hostname is resolved once and only those addresses are used (no DNS-rebinding window). A per-scope rate limit applies.
+**Consequences.** An admin can attest falsely, so the audit trail is the deterrent, not a technical control. No payloads, banner grabbing, fuzzing or exploitation exist in the codebase by design.

@@ -4,7 +4,7 @@ from pathlib import Path
 
 _tmp = tempfile.mkdtemp()
 REPO_ROOT = Path(__file__).resolve().parents[2]
-os.environ["SENTINEL_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ.setdefault("SENTINEL_DATABASE_URL", f"sqlite:///{_tmp}/test.db")  # set it to a postgresql+psycopg URL to run the suite on PostgreSQL
 os.environ["SENTINEL_SCAN_ROOT"] = str(REPO_ROOT / "samples")
 os.environ["SENTINEL_JWT_SECRET"] = "test-secret-test-secret-test-secret-32"
 

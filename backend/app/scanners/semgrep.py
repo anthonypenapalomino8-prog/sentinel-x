@@ -3,20 +3,21 @@ from pathlib import Path
 
 from .base import NormalizedFinding, ScannerAdapter
 
-RULES = Path(__file__).parent / "rules" / "sentinelx-python.yml"
+RULES_DIR = Path(__file__).parent / "rules"
+RULESETS = (RULES_DIR / "sentinelx-python.yml", RULES_DIR / "sentinelx-js.yml")
 _SEV = {"ERROR": "high", "WARNING": "medium", "INFO": "low"}
 
 
 class SemgrepAdapter(ScannerAdapter):
-    """Runs Semgrep with the bundled local ruleset only (offline, no metrics, no registry downloads)."""
+    """Runs Semgrep with the bundled local ruleset only (Python + JavaScript/TypeScript; offline, no metrics, no registry downloads)."""
     name = "semgrep"
     category = "sast"
 
     def applicable(self, target: Path) -> bool:
-        return any(target.rglob("*.py"))
+        return any(p.suffix in (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs") for p in target.rglob("*") if p.is_file() and "node_modules" not in p.parts)
 
     def command(self, target: Path) -> list[str]:
-        return ["semgrep", "scan", "--config", str(RULES), "--json", "--metrics", "off", "--disable-version-check", "--quiet", "."]
+        return ["semgrep", "scan", *[a for r in RULESETS for a in ("--config", str(r))], "--exclude", "node_modules", "--json", "--metrics", "off", "--disable-version-check", "--quiet", "."]
 
     def parse(self, stdout: str, target: Path) -> list[NormalizedFinding]:
         out = []

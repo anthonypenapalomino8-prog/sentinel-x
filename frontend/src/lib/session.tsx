@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, ApiError, token } from "./api";
 
-export interface Me { id: number; email: string; organizations: { id: number; name: string; role: string }[] }
+export interface Me { id: number; email: string; mfa_enabled?: boolean; organizations: { id: number; name: string; role: string }[] }
 interface Session { me: Me | null; orgId: number | null; orgName: string; role: string; logout: () => void }
 const Ctx = createContext<Session>({ me: null, orgId: null, orgName: "", role: "viewer", logout: () => {} });
 export const useSession = () => useContext(Ctx);

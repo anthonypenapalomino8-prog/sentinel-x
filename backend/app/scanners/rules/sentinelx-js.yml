@@ -1,0 +1,44 @@
+rules:
+  - id: sentinelx.js.eval-usage
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Use of eval() on dynamic input can lead to code injection.
+    pattern: eval(...)
+    metadata: {cwe: "CWE-95", fix: "Avoid eval; parse the input explicitly (e.g. JSON.parse)."}
+  - id: sentinelx.js.command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Shell command built from dynamic input; possible command injection.
+    pattern-either:
+      - pattern: exec($X + ..., ...)
+      - pattern: execSync($X + ..., ...)
+      - pattern: exec(`...${...}...`, ...)
+    metadata: {cwe: "CWE-78", fix: "Use execFile/spawn with an argument array and validate input."}
+  - id: sentinelx.js.innerhtml-assignment
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Assignment to innerHTML with non-literal data; possible DOM XSS.
+    patterns:
+      - pattern: $EL.innerHTML = $X
+      - pattern-not: $EL.innerHTML = "..."
+    metadata: {cwe: "CWE-79", fix: "Use textContent or sanitize the HTML before insertion."}
+  - id: sentinelx.js.new-function
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: new Function() compiles code from a string; possible code injection.
+    pattern: new Function(...)
+    metadata: {cwe: "CWE-95", fix: "Avoid dynamic code generation."}
+  - id: sentinelx.js.weak-hash
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Weak hash algorithm (MD5/SHA-1).
+    pattern-either:
+      - pattern: $C.createHash("md5")
+      - pattern: $C.createHash("sha1")
+    metadata: {cwe: "CWE-327", fix: "Use SHA-256 or stronger."}
+  - id: sentinelx.js.hardcoded-jwt-secret
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: JWT signed with a hardcoded string secret.
+    pattern: $J.sign($P, "...", ...)
+    metadata: {cwe: "CWE-798", fix: "Load the signing key from a secret manager or environment."}

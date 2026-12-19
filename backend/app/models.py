@@ -1,7 +1,7 @@
 """Relational schema. Every tenant-owned table carries organization_id (org isolation)."""
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, LargeBinary, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -17,6 +17,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # bump to revoke every issued token
+    mfa_secret_enc: Mapped[str | None] = mapped_column(String(255))  # Fernet-encrypted TOTP secret
+    mfa_enabled: Mapped[bool] = mapped_column(default=False, server_default="0")
+    mfa_last_step: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # blocks replay of an already-used code
+    mfa_recovery_hashes: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -36,6 +40,16 @@ class Membership(Base):
     role: Mapped[str] = mapped_column(String(20))  # admin | analyst | viewer
 
 
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (UniqueConstraint("organization_id", "name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (UniqueConstraint("organization_id", "name"),)
@@ -47,6 +61,7 @@ class Asset(Base):
     environment: Mapped[str] = mapped_column(String(20), default="production")
     internet_exposed: Mapped[bool] = mapped_column(default=False)
     owner: Mapped[str | None] = mapped_column(String(255))
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -150,17 +165,6 @@ class SbomDocument(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-class RemediationTask(Base):
-    __tablename__ = "remediation_tasks"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
-    finding_id: Mapped[int] = mapped_column(ForeignKey("findings.id"), index=True)
-    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    status: Mapped[str] = mapped_column(String(20), default="open")
-    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -234,4 +238,19 @@ class SurfaceAssessment(Base):
     scope_id: Mapped[int] = mapped_column(ForeignKey("authorized_scopes.id"), index=True)
     results: Mapped[dict] = mapped_column(JSON)
     changes: Mapped[dict] = mapped_column(JSON, default=dict)  # exposure diff against the previous assessment
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FindingAttachment(Base):
+    """Evidence file attached to a finding (screenshots, logs, PDFs). Content type is detected from the bytes, never trusted from the client."""
+    __tablename__ = "finding_attachments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    finding_id: Mapped[int] = mapped_column(ForeignKey("findings.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    filename: Mapped[str] = mapped_column(String(120))
+    content_type: Mapped[str] = mapped_column(String(40))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

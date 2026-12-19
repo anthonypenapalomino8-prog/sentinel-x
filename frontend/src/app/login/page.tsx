@@ -8,6 +8,7 @@ export default function Login() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [f, setF] = useState({ email: "", password: "", organization: "" });
+  const [otp, setOtp] = useState(""); const [needOtp, setNeedOtp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -15,10 +16,13 @@ export default function Login() {
     e.preventDefault(); setBusy(true); setError(null);
     try {
       if (mode === "register") await api("/auth/register", { method: "POST", body: JSON.stringify(f) });
-      const t = await api<{ access_token: string }>("/auth/login", { method: "POST", body: JSON.stringify({ email: f.email, password: f.password }) });
+      const t = await api<{ access_token: string }>("/auth/login", { method: "POST", body: JSON.stringify({ email: f.email, password: f.password, otp: otp || null }) });
       token.set(t.access_token);
       window.location.href = "/";
-    } catch (err: any) { setError(err.message); setBusy(false); }
+    } catch (err: any) {
+      if (err.message === "mfa_required") { setNeedOtp(true); setError(null); } else setError(err.message);
+      setBusy(false);
+    }
   }
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -43,6 +47,7 @@ export default function Login() {
           <Err message={error} />
           <label className="block"><span className="mb-1 block text-muted">Email</span><input className="w-full" type="email" required value={f.email} onChange={set("email")} autoComplete="email" /></label>
           <label className="block"><span className="mb-1 block text-muted">Password{mode === "register" && " (12+ characters)"}</span><input className="w-full" type="password" required minLength={mode === "register" ? 12 : 1} value={f.password} onChange={set("password")} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+          {needOtp && <label className="block"><span className="mb-1 block text-muted">Verification code (or a recovery code)</span><input className="w-full" required autoFocus inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value)} /></label>}
           {mode === "register" && <label className="block"><span className="mb-1 block text-muted">Organization name</span><input className="w-full" required minLength={2} value={f.organization} onChange={set("organization")} /></label>}
           <button className={`${btnPrimary} w-full`} disabled={busy}>{busy ? "Working..." : mode === "login" ? "Sign in" : "Create organization"}</button>
           <button type="button" className="text-cyan hover:underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); }}>

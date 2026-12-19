@@ -11,6 +11,7 @@ export default function Settings() {
   const members = useOrgData<any[]>(role === "admin" ? "/members" : null);
   const jobs = useOrgData<any[]>("/scan-jobs");
   const ops = useOrgData<any>("/ops");
+  const [mfa, setMfa] = useState<any>(null); const [mfaCode, setMfaCode] = useState(""); const [recovery, setRecovery] = useState<string[] | null>(null); const [mfaOn, setMfaOn] = useState<boolean>(!!me?.mfa_enabled);
   const [pw, setPw] = useState({ current_password: "", new_password: "" }); const [pwMsg, setPwMsg] = useState<string | null>(null);
   const [f, setF] = useState({ email: "", role: "viewer" }); const [err, setErr] = useState<string | null>(null);
   const call = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); members.reload(); } catch (e: any) { setErr(e.message); } };
@@ -46,6 +47,22 @@ export default function Settings() {
             <button type="button" className={btn} onClick={async () => { await logoutEverywhere(); window.location.href = "/login"; }}>Sign out everywhere</button></div>
           {pwMsg && <p className="text-ok">{pwMsg}</p>}
         </form></section>
+      <section className="mb-10 max-w-md"><h2 className="mb-1 font-medium">Two-step verification</h2>
+        <p className="mb-3 text-muted">Use an authenticator app (any TOTP app). Each code works once; recovery codes are shown a single time.</p>
+        {recovery ? (<div className="space-y-2"><p className="text-ok">Two-step verification is on. Save these recovery codes now; they will not be shown again.</p>
+          <pre className="rounded bg-panel p-3 text-sm">{recovery.join("\n")}</pre><button className={btn} onClick={() => setRecovery(null)}>I have saved them</button></div>)
+          : mfaOn ? (<form className="space-y-2" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { await api("/auth/mfa/disable", { method: "POST", body: JSON.stringify({ password: pw.current_password, code: mfaCode }) }); token.clear(); window.location.href = "/login"; } catch (x: any) { setErr(x.message); } }}>
+            <p className="text-ok">Enabled.</p>
+            <input className="w-full" type="password" required aria-label="Password to disable" placeholder="Password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} />
+            <input className="w-full" required aria-label="Code to disable" placeholder="Authenticator or recovery code" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} />
+            <button className={btn}>Disable two-step verification</button></form>)
+          : mfa ? (<form className="space-y-2" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { const r: any = await api("/auth/mfa/enable", { method: "POST", body: JSON.stringify({ code: mfaCode }) }); setRecovery(r.recovery_codes); setMfaOn(true); setMfa(null); setMfaCode(""); } catch (x: any) { setErr(x.message); } }}>
+            <p className="text-muted">Add this key to your authenticator app, then enter the 6-digit code it shows.</p>
+            <code className="block break-all rounded bg-panel p-2">{mfa.secret}</code><a className="break-all text-xs text-cyan hover:underline" href={mfa.otpauth_uri}>Open in authenticator app</a>
+            <input className="w-full" required inputMode="numeric" autoComplete="one-time-code" aria-label="Verification code" placeholder="123456" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} />
+            <button className={btnPrimary}>Confirm and enable</button></form>)
+          : <button className={btn} onClick={async () => { setErr(null); try { setMfa(await api("/auth/mfa/setup", { method: "POST" })); } catch (x: any) { setErr(x.message); } }}>Set up two-step verification</button>}
+      </section>
       {role === "admin" && (
         <section><h2 className="mb-3 font-medium">Members</h2>
           <ul className="mb-4 divide-y divide-line rounded border border-line">{(members.data ?? []).map((m) => (
