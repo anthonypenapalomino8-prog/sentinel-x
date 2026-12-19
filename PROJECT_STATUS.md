@@ -1,6 +1,6 @@
-# PROJECT STATUS (v0.4.0)
+# PROJECT STATUS (v0.5.0)
 
-## Implemented and verified (114 backend tests; frontend typechecks and builds 17 pages; live API smoke tests)
+## Implemented and verified (136 backend tests on SQLite and PostgreSQL 16; 8 frontend unit tests; Next 16 production build; 0 npm vulnerabilities)
 - Auth (bcrypt, JWT with revocable token versions, change-password, sign-out-everywhere), RBAC, org isolation, login rate limit, member management (last-admin protection), audit log.
 - Assets, relationships, criticality propagation, risk graph API.
 - Scanners with REAL executions: Bandit, pip-audit (needs PyPI), Semgrep (offline rules), Gitleaks (redacted), Checkov, Trivy `config`.
@@ -20,9 +20,12 @@
 - Multi-detector fix verification; Checkov/Trivy rule merging (17 evidence-derived pairs).
 - Executive PDF with all 9 required sections (visually inspected from rendered output).
 
+- npm audit adapter (real run), Semgrep JS/TS rules, projects, evidence attachments, pagination/filters, TOTP MFA, security headers (CSP etc.).
+- PostgreSQL 16: migrations 0001-0007 apply, no model drift, full suite passes.
+
 ## Implemented, NOT verified
 Grype scans (DB host blocked), Trivy vulnerability mode, live NVD/EPSS/KEV, Anthropic provider, Docker/Compose, GitHub Actions,
-PostgreSQL, Playwright E2E, visual rendering/accessibility in a real browser, public-internet surface assessment (only localhost tested).
+Playwright E2E (specs and screenshot generator), visual rendering/accessibility in a real browser, public-internet surface assessment (only localhost tested).
 
 ## Known limitations
 IaC merging covers only the 17 rule pairs in `scanners/iac_catalog.py`; other rules can still appear twice. Job queue is in-process (no Celery/Redis).

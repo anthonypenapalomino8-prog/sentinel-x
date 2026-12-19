@@ -83,7 +83,7 @@ function Inner({ title, subtitle, category, emptyHint }: { title: string; subtit
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<{ items: any[]; total: number } | null>(null); const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(params.get("id") ? Number(params.get("id")) : null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => { clearTimeout(timer.current); timer.current = setTimeout(() => { setDebounced(q); setOffset(0); }, 300); return () => clearTimeout(timer.current); }, [q]);
   const load = useCallback(() => {
     if (!orgId) return;

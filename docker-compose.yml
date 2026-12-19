@@ -15,4 +15,10 @@ services:
     tmpfs: [/tmp]
     volumes: [workspaces:/workspaces]
     deploy: { resources: { limits: { cpus: "2", memory: 2g } } }
+  web:
+    build: { context: ., dockerfile: frontend/Dockerfile, args: { NEXT_PUBLIC_API_URL: "${PUBLIC_API_URL:-http://localhost:8000}" } }
+    depends_on: [api]
+    ports: ["3000:3000"]
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
 volumes: { pgdata: {}, workspaces: {} }

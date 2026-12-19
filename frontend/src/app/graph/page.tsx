@@ -1,7 +1,7 @@
 "use client";
-import "reactflow/dist/style.css";
+import "@xyflow/react/dist/style.css";
 import { useMemo, useState } from "react";
-import ReactFlow, { Background, Controls, MarkerType, type Edge, type Node } from "reactflow";
+import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import { Empty, Err, Page } from "@/components/ui";
 import { useOrgData } from "@/lib/hooks";
 import { layout } from "@/lib/layout";

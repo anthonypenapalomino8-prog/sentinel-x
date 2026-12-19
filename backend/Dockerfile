@@ -16,4 +16,5 @@ RUN useradd -r -u 10001 sentinel && mkdir -p /workspaces && chown sentinel /work
 USER sentinel
 ENV SENTINEL_TOOLS_PATH=/opt/tools/bin SENTINEL_SCAN_ROOT=/workspaces
 EXPOSE 8000
+ENV SENTINEL_ENVIRONMENT=production
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]

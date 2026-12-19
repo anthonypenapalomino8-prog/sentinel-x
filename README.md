@@ -9,29 +9,34 @@ It collects findings from real scanners, relates them to assets and business cri
 
 ## What works today (verified by tests unless noted)
 
-- **Auth and tenancy:** bcrypt + JWT, RBAC (admin/analyst/viewer), strict per-organization isolation, login rate limiting.
-- **Real scanners:** Bandit, pip-audit, Semgrep (offline rules), Gitleaks, Checkov and Trivy (IaC), plus Grype (parser only), run as restricted subprocesses via an async job queue; normalized, deduplicated (also across scanners), secret-redacted findings.
-- **Authorized attack surface:** domains must be registered with an admin attestation; closed port allowlist, anti-SSRF checks, rate limits, TLS certificate analysis, exposure history, all audited.
-- **Risk graph:** asset dependency graph (React Flow) showing inherited criticality.
+- **Auth and tenancy:** bcrypt + JWT with revocable sessions, TOTP two-step verification (single-use codes, recovery codes, encrypted secret), RBAC
+  (admin/analyst/viewer), strict per-organization isolation, login rate limiting, member management.
+- **Real scanners:** Bandit, Semgrep (Python + JS/TS rules, offline), Gitleaks, pip-audit, **npm audit**, Checkov and Trivy (IaC), plus Grype (parser only),
+  run as restricted subprocesses through an async job queue; normalized, deduplicated (also across scanners), secret-redacted findings.
 - **Explainable prioritization:** 0-100 heuristic score (not CVSS) with criticality propagation across asset relationships, evidence classes
   (confirmed / potential exposure / unverified) and per-factor reasoning ([docs/RISK_SCORING.md](docs/RISK_SCORING.md)).
-- **Remediation lifecycle:** state machine, risk acceptance needs justification + admin, assignment, due dates, history, **rescan verification** with before/after summary.
-- **Vulnerability intelligence:** NVD / FIRST EPSS / CISA KEV parsers with per-field sources; failures never erase data or invent values (live calls unverified).
-- **CycloneDX 1.5 SBOM** from `requirements.txt` and `package-lock.json`.
-- **Dashboard, CSV and PDF reports**, audit log, posture trend.
+- **Remediation lifecycle:** state machine, risk acceptance needs justification + admin, assignment, due dates, history, evidence attachments
+  (type detected from bytes), and **rescan verification** that only passes when no scanner still reports the finding.
+- **Authorized attack surface:** domains need an admin attestation; closed port allowlist, anti-SSRF, rate limits, TLS certificate analysis, exposure history, audited.
+- **Vulnerability intelligence:** NVD / FIRST EPSS / CISA KEV parsers with per-field sources (live calls unverified); scanner-reported CVSS is used when intelligence is missing.
+- **CycloneDX 1.5 SBOM** (direct vs transitive), **projects**, **risk graph**, dashboard with trend, executive PDF (9 sections) and CSV reports, audit log.
+- **Operations:** JSON structured logs with request ids, safe error responses, readiness probe, per-scanner reliability telemetry.
 - **AI analyst:** deterministic demo mode, answers cite real finding IDs, a grounding guard strips unknown citations, nothing is executed without human approval.
-- **Web UI:** Next.js app with 15 pages (landing, overview, priorities, risk graph, findings, vulnerabilities, assets/scans, SBOM explorer, attack surface, AI analyst, reports, audit, settings).
+- **Web UI (Next.js 16 / React 19):** 20 pages incl. priorities with risk paths, risk graph, projects, code/dependency/infrastructure views with pagination,
+  SBOM explorer, attack surface, AI analyst, reports, settings. Security headers (CSP, frame denial) verified.
 
-## Not verified / not implemented
-Docker/Compose, PostgreSQL, GitHub Actions, Grype scans, live NVD/EPSS/KEV, Anthropic provider and Playwright E2E are written but unverified.
-Celery/Redis, container image scanning, ZAP, SPDX and MFA are planned. Details in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+## Verification status
+**Verified by execution:** 136 backend tests on **SQLite and on PostgreSQL 16**, real runs of Bandit, Semgrep, Gitleaks, pip-audit, npm audit, Checkov and Trivy,
+a real local TLS server for the surface module, migrations (apply, drift check, downgrade), 8 frontend unit tests, production build, `npm audit` of the frontend (0 vulnerabilities).
+**Written but unverified:** Docker/Compose, GitHub Actions, Grype scans (database host blocked in the dev sandbox), Trivy vulnerability mode, live NVD/EPSS/KEV,
+the Anthropic provider, Playwright E2E, and the UI in a real browser. Planned: Celery/Redis, container image scanning, ZAP, SPDX. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Quick start
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r backend/requirements.txt -r backend/requirements-dev.txt bandit==1.9.4 pip-audit==2.10.1
-cd backend && python -m pytest -q          # 114 tests
+cd backend && python -m pytest -q          # 136 tests
 SENTINEL_SCAN_ROOT=$PWD/../samples uvicorn app.main:app --reload   # http://localhost:8000/docs
 cd ../frontend && npm ci && npm run dev    # http://localhost:3000   (see docs/DEMO_GUIDE.md for demo data)
 ```
