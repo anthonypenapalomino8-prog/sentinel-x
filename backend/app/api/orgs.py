@@ -305,6 +305,8 @@ def queue_scan(asset_id: int, body: ScanIn, ctx: OrgContext = Depends(org_access
         job = jobs_svc.submit(ctx.db, ctx.org_id, asset.id, ctx.user.id, body.path, body.scanners)
     except jobs_svc.QueueFull as e:
         raise HTTPException(429, str(e))
+    except jobs_svc.QueueUnavailable as e:
+        raise HTTPException(503, str(e))
     return {"job_id": job.id, "status": job.status}
 
 

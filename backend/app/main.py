@@ -17,7 +17,8 @@ async def lifespan(_: FastAPI):
     for warning in validate_settings():
         logging.getLogger("sentinelx.error").warning(warning)
     Base.metadata.create_all(engine)  # dev convenience; production uses Alembic migrations
-    jobs.recover_interrupted()
+    if settings.job_backend == "thread":  # with Celery, queued jobs legitimately wait in Redis across API restarts
+        jobs.recover_interrupted()
     yield
 
 
@@ -47,7 +48,15 @@ def ready():
         db.execute(text("SELECT 1"))
         running = db.scalar(select(func.count()).select_from(ScanJob).where(ScanJob.status == "running"))
         queued = db.scalar(select(func.count()).select_from(ScanJob).where(ScanJob.status == "queued"))
-    return {"status": "ready", "database": "ok", "scan_jobs": {"running": running, "queued": queued}}
+    out = {"status": "ready", "database": "ok", "job_backend": settings.job_backend, "scan_jobs": {"running": running, "queued": queued}}
+    if settings.job_backend == "celery":
+        try:
+            import redis
+            redis.Redis.from_url(settings.redis_url, socket_connect_timeout=2).ping()
+            out["redis"] = "ok"
+        except Exception:
+            out["redis"], out["status"] = "unreachable", "degraded"
+    return out
 
 
 @app.get("/health", tags=["observability"])

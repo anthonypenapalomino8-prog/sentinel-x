@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     max_attachments_per_finding: int = 10
     surface_min_interval_seconds: int = 60  # per-scope rate limit for external assessments
     scan_workers: int = 2
+    job_backend: str = "thread"  # thread (in-process pool) | celery (Redis broker + separate worker process)
+    redis_url: str = "redis://localhost:6379/0"
+    celery_queue: str = "sentinelx"
     max_queued_jobs_per_org: int = 20
     cors_origins: str = "http://localhost:3000"  # comma-separated
     ai_provider: str = "demo"  # demo | anthropic (anthropic is implemented but NOT verified)

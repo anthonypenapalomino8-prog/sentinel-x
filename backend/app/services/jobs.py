@@ -38,6 +38,10 @@ class QueueFull(Exception):
     pass
 
 
+class QueueUnavailable(Exception):
+    pass
+
+
 def submit(db, org_id: int, asset_id: int, user_id: int, path: str, scanners: list[str] | None) -> ScanJob:
     queued = db.scalar(select(func.count()).select_from(ScanJob).where(ScanJob.organization_id == org_id, ScanJob.status.in_(("queued", "running"))))
     if queued >= settings.max_queued_jobs_per_org:
@@ -45,14 +49,24 @@ def submit(db, org_id: int, asset_id: int, user_id: int, path: str, scanners: li
     job = ScanJob(organization_id=org_id, asset_id=asset_id, user_id=user_id, path=path, scanners=scanners or [])
     db.add(job)
     db.commit()
-    executor().submit(run_job, job.id)
+    if settings.job_backend == "celery":
+        from ..celery_app import celery_app, run_scan_job
+        try:  # an explicit connection built from settings keeps the broker URL authoritative (and testable)
+            with celery_app.connection_for_write(settings.redis_url, transport_options={"socket_connect_timeout": 2}) as conn:
+                run_scan_job.apply_async(args=[job.id], queue=settings.celery_queue, retry=False, connection=conn)
+        except Exception as e:  # broker down: fail the job visibly instead of leaving it queued forever
+            job.status, job.error, job.finished_at = "failed", f"Queue unavailable: {type(e).__name__}", datetime.now(timezone.utc)
+            db.commit()
+            raise QueueUnavailable("The job queue is unavailable; try again shortly") from e
+    else:
+        executor().submit(run_job, job.id)
     return job
 
 
 def run_job(job_id: int) -> None:
     with SessionLocal() as db:
         job = db.get(ScanJob, job_id)
-        if not job:
+        if not job or job.status in ("done", "failed"):  # idempotent: a redelivered message must not rerun a finished job
             return
         job.status, job.started_at = "running", datetime.now(timezone.utc)
         db.commit()
