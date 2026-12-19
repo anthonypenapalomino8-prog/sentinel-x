@@ -74,7 +74,27 @@ def validate_scan_path(path: str) -> Path:
         raise ScopeError("Scan path is outside the authorized workspace root")
     if not target.is_dir():
         raise ScopeError("Scan path is not an existing directory")
+    assert_no_escaping_symlinks(target)
     return target
+
+
+MAX_WALK_ENTRIES = 200_000
+
+
+def assert_no_escaping_symlinks(target: Path) -> None:
+    """Scanners (e.g. Bandit) follow symlinks, so an untrusted repository could make them read files outside the workspace
+    and surface their content in findings. Refuse any tree containing a symlink whose real path leaves the target directory."""
+    base, seen = str(target.resolve()), 0
+    for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
+        for name in dirnames + filenames:
+            seen += 1
+            if seen > MAX_WALK_ENTRIES:
+                raise ScopeError("Workspace has too many entries to verify safely")
+            full = os.path.join(dirpath, name)
+            if os.path.islink(full):
+                real = os.path.realpath(full)
+                if real != base and not real.startswith(base + os.sep):
+                    raise ScopeError(f"Workspace contains a symlink that points outside it ({os.path.relpath(full, target)}); refusing to scan")
 
 
 def _make_limits(limit_address_space: bool = True):

@@ -9,8 +9,15 @@ class RateLimiter:
         self.limit, self.window = limit, window_seconds
         self.hits: dict[str, deque] = defaultdict(deque)
 
+    def _gc(self, now: float) -> None:
+        """Bounded memory: drop keys whose window has fully expired once the table grows."""
+        for k in [k for k, q in self.hits.items() if not q or now - q[-1] > self.window]:
+            del self.hits[k]
+
     def allow(self, key: str) -> bool:
         now = time.monotonic()
+        if len(self.hits) > 5000:
+            self._gc(now)
         q = self.hits[key]
         while q and now - q[0] > self.window:
             q.popleft()
@@ -24,3 +31,6 @@ class RateLimiter:
 
 
 login_limiter = RateLimiter(limit=10, window_seconds=60)
+
+# Per-account throttle independent of the client address: stops password/TOTP guessing spread over many IPs.
+account_limiter = RateLimiter(limit=20, window_seconds=900)

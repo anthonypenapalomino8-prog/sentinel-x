@@ -1,4 +1,10 @@
 # Changelog
+## 0.6.0 (auditoría y endurecimiento)
+- Seguridad: rechazo de enlaces simbólicos que salen del área de trabajo (A-01), prehash antes de bcrypt (A-02), hash ficticio para cuentas inexistentes (A-03),
+  límite de intentos por cuenta (A-04). Ver `AUDITORIA.md`; todo con pruebas de regresión.
+- Cola Celery + Redis seleccionable (`SENTINEL_JOB_BACKEND=celery`), verificada con broker y worker reales; 503 si el broker cae; reentrega idempotente.
+- Dependencias parcheadas tras `pip-audit` (PyJWT 2.15.0, python-multipart 0.0.31, cryptography 50.0.2, pytest 9.0.3): 0 paquetes vulnerables.
+- `redis-py` 6.4 (compatibilidad con kombu). Docker Compose con redis y worker (sin verificar). Variables de ejemplo. README y documentación de traspaso en español.
 ## 0.5.0
 - JavaScript/TypeScript: `npm audit` adapter (real runs), Semgrep JS/TS ruleset, scanner-reported CVSS used by the score.
 - Projects, evidence attachments (content sniffing, size/count limits), findings pagination and filters, dedicated code/dependency/infrastructure views.

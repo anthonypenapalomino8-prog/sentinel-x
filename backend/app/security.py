@@ -1,3 +1,5 @@
+import base64
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -8,15 +10,25 @@ from .config import settings
 ROLE_RANK = {"viewer": 1, "analyst": 2, "admin": 3}
 
 
+def _prehash(password: str) -> bytes:
+    """bcrypt silently ignores everything after 72 bytes, so two long passwords sharing a prefix would be interchangeable.
+    SHA-256 + base64 (44 bytes, no NUL) removes the limit while keeping bcrypt's work factor."""
+    return base64.b64encode(hashlib.sha256(password.encode()).digest())
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    return bcrypt.hashpw(_prehash(password), bcrypt.gensalt()).decode()
 
 
 def verify_password(password: str, hashed: str) -> bool:
     try:
-        return bcrypt.checkpw(password.encode(), hashed.encode())
+        return bcrypt.checkpw(_prehash(password), hashed.encode())
     except ValueError:
         return False
+
+
+# A real bcrypt hash of a random value, used to spend the same time when the account does not exist (no timing-based user enumeration).
+DUMMY_HASH = bcrypt.hashpw(b"sentinelx-dummy", bcrypt.gensalt()).decode()
 
 
 def create_token(user_id: int, token_version: int = 0) -> str:

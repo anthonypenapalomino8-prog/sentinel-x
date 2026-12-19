@@ -3,8 +3,13 @@ on: [push, pull_request]
 
 jobs:
   backend:
-    name: Backend (SQLite) with real scanners
+    name: Backend (SQLite) with real scanners and Redis
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,6 +37,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U sentinel" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      SENTINEL_TEST_REDIS_URL: redis://localhost:6379/0
       SENTINEL_DATABASE_URL: postgresql+psycopg://sentinel:ci-password@localhost:5432/sentinel_test
     steps:
       - uses: actions/checkout@v4

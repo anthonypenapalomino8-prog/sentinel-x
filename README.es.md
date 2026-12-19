@@ -5,4 +5,4 @@ Recopila hallazgos de escáneres reales (Bandit y pip-audit verificados), los re
 negocio, y genera una cola de priorización **explicable**.
 
 **Estado:** base temprana (v0.1.0). Solo se declara como funcional lo que una prueba ejecuta. Detalle en
-[PROJECT_STATUS.md](PROJECT_STATUS.md). Instrucciones de arranque en [README.md](README.md).
+[ESTADO_PROYECTO.md](ESTADO_PROYECTO.md). Instrucciones de arranque en [README.md](README.md).

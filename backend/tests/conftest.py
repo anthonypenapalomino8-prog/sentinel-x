@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.services.ratelimit import login_limiter  # noqa: E402
+from app.services.ratelimit import account_limiter, login_limiter  # noqa: E402
 
 import sys  # noqa: E402
 
@@ -29,6 +29,7 @@ def fresh_db():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     login_limiter.reset()
+    account_limiter.reset()
 
 
 @pytest.fixture

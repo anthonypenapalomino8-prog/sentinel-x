@@ -4,12 +4,30 @@ services:
     image: postgres:16
     environment: { POSTGRES_USER: sentinel, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}", POSTGRES_DB: sentinel }
     volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:7
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+  worker:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: ["celery", "-A", "app.celery_app", "worker", "-Q", "sentinelx", "--loglevel=INFO", "-c", "2"]
+    environment:
+      SENTINEL_DATABASE_URL: "postgresql+psycopg://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel"
+      SENTINEL_JWT_SECRET: "${SENTINEL_JWT_SECRET:?set SENTINEL_JWT_SECRET}"
+      SENTINEL_JOB_BACKEND: celery
+      SENTINEL_REDIS_URL: redis://redis:6379/0
+    depends_on: [db, redis]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [workspaces:/workspaces]
+    deploy: { resources: { limits: { cpus: "2", memory: 2g } } }
   api:
     build: { context: ., dockerfile: backend/Dockerfile }
     environment:
       SENTINEL_DATABASE_URL: "postgresql+psycopg://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel"
       SENTINEL_JWT_SECRET: "${SENTINEL_JWT_SECRET:?set SENTINEL_JWT_SECRET}"
-    depends_on: [db]
+      SENTINEL_JOB_BACKEND: celery
+      SENTINEL_REDIS_URL: redis://redis:6379/0
+    depends_on: [db, redis]
     ports: ["8000:8000"]
     read_only: true
     tmpfs: [/tmp]

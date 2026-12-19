@@ -22,7 +22,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="SENTINEL X", version="0.1.0", lifespan=lifespan,
+app = FastAPI(title="SENTINEL X", version="0.6.0", lifespan=lifespan,
               description="Cybersecurity intelligence & vulnerability management platform")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(',') if o.strip()],
                    allow_methods=['GET', 'POST', 'PATCH'], allow_headers=['Authorization', 'Content-Type'])

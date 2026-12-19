@@ -1,8 +1,7 @@
-# NEXT STEPS (priority order)
-1. Push to GitHub; confirm CI passes (backend + frontend). Run Playwright E2E locally and fix selectors.
-2. Verify Docker/Compose (API and web images). PostgreSQL is already verified.
-3. On a networked machine: verify Grype and Trivy vulnerability scans, live NVD/EPSS/KEV; add recorded real fixtures.
-4. Replace the thread-pool queue with Celery + Redis (same `submit/run_job` contract).
-5. IaC cross-scanner correlation (map Checkov/Trivy rule ids to a shared catalogue); fix-verification across all detectors.
-6. Container image scanning (Trivy/Grype on images), dependency tree view, SPDX export, MFA/password reset, ZAP baseline behind the scope system.
-8. Nonce-based CSP (remove `unsafe-inline` for scripts), Recharts v3 migration, OSV client for polyglot SCA, container image scanning.
+# NEXT STEPS (por prioridad)
+1. Subir a GitHub (con autorización del propietario) y comprobar que los 4 jobs de CI salen en verde.
+2. En una máquina con red completa: `docker compose up --build`, Playwright (`e2e/`), generar capturas (`docs/screenshots/README.md`), Grype/Trivy con base de datos.
+3. **Traducir la interfaz al español** (20 páginas en `frontend/src/app`, `components/`, `lib/`): extraer cadenas a un diccionario `lib/i18n.ts` y actualizar las pruebas Vitest/E2E que buscan texto.
+4. Escaneo de imágenes de contenedor (Trivy/Grype sobre tarball) y página de seguridad de contenedores.
+5. Cookie httpOnly + CSRF en lugar de `sessionStorage`; recuperación de contraseña; CSP con nonce solo si se pasa a renderizado dinámico.
+6. Cobertura de pruebas del frontend más allá de utilidades (componentes con Testing Library).

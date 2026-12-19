@@ -7,9 +7,9 @@ from ..db import get_db
 from ..deps import audit, current_user
 from ..models import Membership, Organization, User
 from ..schemas import ChangePasswordIn, LoginIn, MfaCodeIn, MfaDisableIn, RegisterIn, TokenOut
-from ..security import create_token, hash_password, verify_password
+from ..security import DUMMY_HASH, create_token, hash_password, verify_password
 from ..services import mfa as mfa_svc
-from ..services.ratelimit import login_limiter
+from ..services.ratelimit import account_limiter, login_limiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -35,9 +35,12 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
 @router.post("/login", response_model=TokenOut)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     key = f"{request.client.host if request.client else 'x'}:{body.email.lower()}"
-    if not login_limiter.allow(key):
+    email = body.email.strip().lower()
+    if not login_limiter.allow(key) or not account_limiter.allow(f"acct:{email}"):
         raise HTTPException(429, "Too many login attempts")
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    user = db.scalar(select(User).where(User.email == email))
+    if not user:
+        verify_password(body.password, DUMMY_HASH)  # same cost as a real check: response time must not reveal whether the account exists
     if not user or not verify_password(body.password, user.password_hash):
         audit(db, None, user.id if user else None, "auth.login_failed", body.email[:255])
         raise HTTPException(401, "Invalid credentials")
