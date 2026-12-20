@@ -130,7 +130,7 @@ e2e/           especificaciones Playwright (sin ejecutar)       scripts/  datos 
 ## Hoja de ruta
 
 Interfaz en español (hoy en inglés) · capturas y E2E reales · verificar Docker/Compose · escaneo de imágenes de contenedor (Trivy/Grype) · CSP con nonce (requiere renderizado dinámico) ·
-cookie httpOnly en lugar de `sessionStorage` · recuperación de contraseña · ZAP bajo el sistema de alcances · exportación SPDX. Detalle en [`NEXT_STEPS.md`](NEXT_STEPS.md).
+cookie httpOnly en lugar de `sessionStorage` · recuperación de contraseña · ZAP bajo el sistema de alcances · exportación SPDX.
 
 ## Limitaciones conocidas
 
